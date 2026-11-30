@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 
+import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CredentialName } from "@/features/credentials/CredentialName";
 import { devicePasswordName } from "@/features/credentials/credential-names";
@@ -54,10 +54,9 @@ export function CreateVaultScreen({ onCreated }: { onCreated: () => void }) {
           <CredentialName name={devicePasswordName()} />
           <div className="flex flex-col gap-2">
             <Label htmlFor="new-password">Device password</Label>
-            <Input
+            <PasswordInput
               id="new-password"
               name="new-device-password"
-              type="password"
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -66,10 +65,9 @@ export function CreateVaultScreen({ onCreated }: { onCreated: () => void }) {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="confirm-password">Repeat device password</Label>
-            <Input
+            <PasswordInput
               id="confirm-password"
               name="repeat-device-password"
-              type="password"
               autoComplete="new-password"
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}

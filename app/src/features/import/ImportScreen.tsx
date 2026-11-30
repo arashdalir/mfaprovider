@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 
+import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fileToBase64 } from "@/features/entries/file-to-base64";
 import { CredentialName } from "@/features/credentials/CredentialName";
@@ -155,10 +155,9 @@ export function ImportScreen({ onClose }: { onClose: () => void }) {
         <form className="flex flex-col gap-2" onSubmit={submitPassword}>
           <CredentialName name={ZIP_PASSWORD_NAME} />
           <Label htmlFor="archive-password">Password of the ZIP file</Label>
-          <Input
+          <PasswordInput
             id="archive-password"
             name="zip-file-password"
-            type="password"
             autoComplete="off"
             value={password}
             onChange={(event) => setPassword(event.target.value)}

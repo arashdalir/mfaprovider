@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CredentialName } from "@/features/credentials/CredentialName";
 import { devicePasswordName } from "@/features/credentials/credential-names";
@@ -86,10 +86,9 @@ export function RevealSecret({
       <form className="flex flex-col gap-2 rounded-md border p-3" onSubmit={(event) => void reveal(event)}>
         <CredentialName name={devicePasswordName()} />
         <Label htmlFor="reveal-password">Device password</Label>
-        <Input
+        <PasswordInput
           id="reveal-password"
           name="device-password"
-          type="password"
           autoComplete="current-password"
           autoFocus
           value={password}

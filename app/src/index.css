@@ -128,3 +128,7 @@
     @apply font-sans;
     }
 }
+/* Password boxes have the app's own eye button (ADR-0023). */
+input::-ms-reveal {
+    display: none;
+}

@@ -210,6 +210,7 @@ function FormBody({
               <Input
                 id="secret"
                 type={showSecret ? "text" : "password"}
+                data-keeps-menu
                 autoComplete="off"
                 spellCheck={false}
                 value={values.secret}

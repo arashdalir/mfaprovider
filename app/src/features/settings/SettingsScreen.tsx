@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemeSwitch } from "@/features/theme/ThemeSwitch";
 import type { Theme } from "@/features/theme/theme";
@@ -174,10 +174,9 @@ export function SettingsScreen({
             >
               <CredentialName name={devicePasswordName()} />
               <Label htmlFor="biometric-password">Device password</Label>
-              <Input
+              <PasswordInput
                 id="biometric-password"
                 name="device-password"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}

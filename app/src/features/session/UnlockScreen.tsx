@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 
+import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CredentialName } from "@/features/credentials/CredentialName";
 import { devicePasswordName } from "@/features/credentials/credential-names";
@@ -80,10 +80,9 @@ export function UnlockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           <CredentialName name={devicePasswordName()} />
           <div className="flex flex-col gap-2">
             <Label htmlFor="password">Device password</Label>
-            <Input
+            <PasswordInput
               id="password"
               name="device-password"
-              type="password"
               autoComplete="current-password"
               autoFocus
               value={password}
