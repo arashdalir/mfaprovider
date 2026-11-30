@@ -121,6 +121,24 @@ describe("OpenVault back navigation", () => {
   });
 });
 
+describe("OpenVault sync", () => {
+  it("opens the sync screen and leaves it with Back", async () => {
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Sync" }));
+    expect(await screen.findByRole("region", { name: "Sync" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText(/GitHub/)).toBeInTheDocument();
+  });
+
+  it("is not offered on a phone, which cannot choose the sync file yet", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 16)");
+    open();
+    await screen.findByText(/GitHub/);
+    expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});
+
 describe("OpenVault import", () => {
   it("opens the import screen and returns to the list", async () => {
     open();

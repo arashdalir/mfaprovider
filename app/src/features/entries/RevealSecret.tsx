@@ -7,6 +7,7 @@ import { CredentialName } from "@/features/credentials/CredentialName";
 import { devicePasswordName } from "@/features/credentials/credential-names";
 import { useApi } from "@/ipc/api-context";
 import { describeError } from "@/ipc/error-message";
+import { svgSource } from "@/lib/svg-source";
 
 export const REVEAL_VISIBLE_MS = 30_000;
 
@@ -14,8 +15,6 @@ type Phase =
   | { kind: "hidden" }
   | { kind: "asking" }
   | { kind: "shown"; secret: string; qrSvg: string | null };
-
-const svgSource = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** Shows an account's secret key, but only after the device password is entered again. */
 export function RevealSecret({

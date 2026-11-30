@@ -4,6 +4,9 @@
  * them under one name overwrites one with the other. Renaming one orphans what users saved.
  */
 export const ZIP_PASSWORD_NAME = "mfa-provider ZIP file password";
+/** These two are the same on every device, unlike the device password's name. */
+export const SYNC_PASSWORD_NAME = "mfa-provider sync password";
+export const SYNC_SECRET_NAME = "mfa-provider sync secret";
 
 const DEVICE_CODE_KEY = "mfa-device-code";
 const DEVICE_CODE = /^[0-9a-f]{4}$/;

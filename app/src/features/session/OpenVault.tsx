@@ -8,8 +8,10 @@ import { EntryList } from "@/features/entries/EntryList";
 import { ImportScreen } from "@/features/import/ImportScreen";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { idleLockSeconds, loadSettings } from "@/features/settings/settings";
+import { SyncScreen } from "@/features/sync/SyncScreen";
 import type { Theme } from "@/features/theme/theme";
 import { useApi } from "@/ipc/api-context";
+import { isDesktop } from "@/lib/platform";
 import { useBack } from "@/lib/use-back";
 import type { EntryView } from "@/ipc/client";
 
@@ -20,6 +22,7 @@ type View =
   | { kind: "add" }
   | { kind: "edit"; entry: EntryView; startWith?: StartWith }
   | { kind: "import" }
+  | { kind: "sync" }
   | { kind: "settings" };
 
 export function OpenVault({
@@ -46,6 +49,8 @@ export function OpenVault({
     switch (current.kind) {
       case "import":
         return <ImportScreen onClose={backToList} />;
+      case "sync":
+        return <SyncScreen onClose={backToList} />;
       case "settings":
         return <SettingsScreen theme={theme} onThemeChange={onThemeChange} onClose={backToList} />;
       case "add":
@@ -79,6 +84,12 @@ export function OpenVault({
           <Button variant="outline" onClick={() => setView({ kind: "import" })}>
             Import
           </Button>
+          {/* A phone cannot choose the sync file yet (step 5 of TASK-0017). */}
+          {isDesktop() && (
+            <Button variant="outline" onClick={() => setView({ kind: "sync" })}>
+              Sync
+            </Button>
+          )}
           <Button variant="outline" onClick={() => setView({ kind: "settings" })}>
             Settings
           </Button>

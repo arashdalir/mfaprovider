@@ -134,8 +134,22 @@ A share *link* to a password-protected folder is a web page, not something an ap
   Open: the service stays held while the sync file is read and written; a cloud folder that has
   to download the file first would stall locking and codes. Look at this with the automatic
   rounds (4e).
+- 2026-11-30: CI passed on 3607064 (4b, 4c).
+- 2026-11-30: 4d started, tests first. A "Sync" screen of its own, offered on desktop only
+  (the file dialog returns nothing on a phone). Turn on: choose the file, sync password twice
+  with the meter, recovery sheet, confirm. Join: choose the file, sync secret (typed), sync
+  password (two forms, ADR-0021), preview, confirm, then one round. On: where the file is,
+  sync now, show the secret, turn off. Leaving a flow cancels what is pending.
+  Not in 4d: scanning the secret with the camera; printing or saving the recovery sheet.
+
+- 2026-11-30: **4d done**, tests first: `app/src/features/sync/`, a "Sync" button on desktop,
+  `docs/sync.md` brought up to date. UI 293, typecheck, lint, build. **Not yet tried in the
+  real app**: neither the file dialog nor any sync command has run there.
+  For 4e or later: the app cannot print or save the recovery sheet (saving it would be a
+  plaintext export, which needs its own confirmation); no scanning of the secret; minimising
+  during turn-on locks the app and a new secret is made on the next try (the screen says so).
 
 ## Next step
-1. 4d: sync screens (status, turn on with the recovery sheet, join, sync now, turn off), using
-   `PasswordStrengthMeter`; then try the dialog in the real app. Keep `docs/sync.md` true.
+1. The user tries sync in the real app (turn on, sync now, show secret, turn off); fix what
+   that finds. Then 4e.
 2. Parked: password managers (the review of ADR-0021 is still open).
