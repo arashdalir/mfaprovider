@@ -9,7 +9,7 @@ use zeroize::{Zeroize, Zeroizing};
 use super::error::VaultError;
 use super::model::{Entry, EntryId, Extra, Tombstone, VaultData};
 use super::sync_secret::SyncSecret;
-use super::sync_state::SyncState;
+use super::sync_state::{ProviderConfig, SyncState};
 use crate::otp::Params;
 use crate::secret::Secret;
 
@@ -254,13 +254,27 @@ fn sync_value(sync: &SyncState) -> Value {
             "sync_secret".to_owned(),
             Value::Bytes(sync.sync_secret.as_bytes().to_vec()),
         ),
-        ("location".to_owned(), text(&sync.location)),
+        ("provider".to_owned(), provider_value(&sync.provider)),
         (
             "highest_revision".to_owned(),
             Value::Integer(sync.highest_revision.into()),
         ),
     ]);
     map_value(fields, &Extra::new())
+}
+
+fn provider_value(provider: &ProviderConfig) -> Value {
+    let settings = provider
+        .settings()
+        .map(|(name, value)| (name.to_owned(), text(value)))
+        .collect();
+    map_value(
+        BTreeMap::from([
+            ("kind".to_owned(), text(provider.kind())),
+            ("settings".to_owned(), map_value(settings, &Extra::new())),
+        ]),
+        &Extra::new(),
+    )
 }
 
 fn entry_value(entry: &Entry) -> Value {
@@ -403,7 +417,7 @@ fn decode_sync(value: Value) -> Result<SyncState, VaultError> {
         sync_id: fields.fixed_bytes("sync_id")?,
         master_key: Zeroizing::new(fields.fixed_bytes("master_key")?),
         sync_secret: SyncSecret::from_bytes(fields.fixed_bytes("sync_secret")?),
-        location: fields.text("location")?,
+        provider: decode_provider(fields.take("provider")?)?,
         highest_revision: u64::try_from(fields.int("highest_revision")?)
             .map_err(|_| invalid("`highest_revision` is out of range"))?,
     };
@@ -411,6 +425,27 @@ fn decode_sync(value: Value) -> Result<SyncState, VaultError> {
         return Err(invalid("unknown sync setting"));
     }
     Ok(state)
+}
+
+fn decode_provider(value: Value) -> Result<ProviderConfig, VaultError> {
+    let mut fields = Fields::parse(value, "sync provider")?;
+    let kind = fields.text("kind")?;
+    let mut settings = Fields::parse(fields.take("settings")?, "sync provider settings")?;
+    let names: Vec<String> = settings.0.keys().cloned().collect();
+    let values = names
+        .iter()
+        .map(|name| settings.text(name).map(Zeroizing::new))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !fields.into_extra().is_empty() {
+        return Err(invalid("unknown sync provider field"));
+    }
+    Ok(ProviderConfig::new(
+        kind,
+        names
+            .iter()
+            .map(String::as_str)
+            .zip(values.iter().map(|value| value.as_str())),
+    ))
 }
 
 fn decode_entry(value: Value) -> Result<Entry, VaultError> {
@@ -623,6 +658,41 @@ mod tests {
         let mut data = sample_vault();
         data.sync = Some(sync_state("C:/cloud/vault.mfasync"));
         assert_eq!(decode(&encode(&data).unwrap()).unwrap(), data);
+    }
+
+    #[test]
+    fn provider_settings_other_than_text_or_with_extra_fields_are_refused() {
+        let with_provider = |provider: Value| {
+            let mut data = sample_vault();
+            data.sync = Some(sync_state("somewhere"));
+            let Value::Map(mut sync) = sync_value(data.sync.as_ref().unwrap()) else {
+                unreachable!("sync settings are a map")
+            };
+            for (key, value) in &mut sync {
+                if *key == text("provider") {
+                    *value = provider.clone();
+                }
+            }
+            let mut fields = base_payload();
+            fields.insert(SYNC_KEY.to_owned(), Value::Map(sync));
+            decode(&payload_bytes(fields))
+        };
+        let provider = |settings: Value, extra: Option<&str>| {
+            let mut fields = BTreeMap::from([
+                ("kind".to_owned(), text("file")),
+                ("settings".to_owned(), settings),
+            ]);
+            if let Some(key) = extra {
+                fields.insert(key.to_owned(), int(1));
+            }
+            map_value(fields, &Extra::new())
+        };
+        let settings = |value: Value| Value::Map(vec![(text("path"), value)]);
+
+        assert!(with_provider(provider(settings(text("here")), None)).is_ok());
+        assert!(with_provider(provider(settings(int(1)), None)).is_err());
+        assert!(with_provider(provider(settings(text("here")), Some("more"))).is_err());
+        assert!(with_provider(text("here")).is_err());
     }
 
     #[test]

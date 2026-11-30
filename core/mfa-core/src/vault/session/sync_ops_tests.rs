@@ -20,6 +20,10 @@ struct Device {
     password: String,
 }
 
+fn at(path: &str) -> ProviderConfig {
+    ProviderConfig::new("file", [("path", path)])
+}
+
 fn kdf() -> KdfParams {
     KdfParams::MINIMUM
 }
@@ -82,7 +86,7 @@ impl Device {
     fn turn_on(&mut self, location: &str) -> (Vec<u8>, SyncSecret) {
         let pending = self
             .session
-            .prepare_new_sync(SYNC_PASSWORD, location, kdf())
+            .prepare_new_sync(SYNC_PASSWORD, at(location), kdf())
             .unwrap();
         let (file, secret) = (pending.file().to_vec(), pending.sync_secret().clone());
         self.session.commit_new_sync(pending).unwrap();
@@ -92,7 +96,7 @@ impl Device {
     fn join(&mut self, cloud: &mut Vec<u8>, secret: &SyncSecret) {
         let pending = self
             .session
-            .prepare_join(cloud, secret.clone(), SYNC_PASSWORD, HERE)
+            .prepare_join(cloud, secret.clone(), SYNC_PASSWORD, at(HERE))
             .unwrap();
         let step = self.session.commit_join(pending).unwrap();
         self.write(cloud, step.upload);
@@ -121,7 +125,7 @@ impl Device {
     fn new_master_key(&mut self, location: &str) -> (Vec<u8>, SyncSecret) {
         let pending = self
             .session
-            .prepare_new_master_key(&self.password, SYNC_PASSWORD, location, kdf())
+            .prepare_new_master_key(&self.password, SYNC_PASSWORD, at(location), kdf())
             .unwrap();
         let (file, secret) = (pending.file().to_vec(), pending.sync_secret().clone());
         self.session.commit_new_sync(pending).unwrap();
@@ -173,25 +177,37 @@ fn turning_sync_on_changes_nothing_until_it_is_committed() {
     let before = first.storage.bytes();
     let pending = first
         .session
-        .prepare_new_sync(SYNC_PASSWORD, HERE, kdf())
+        .prepare_new_sync(SYNC_PASSWORD, at(HERE), kdf())
         .unwrap();
     assert_eq!(first.storage.bytes(), before);
     assert_eq!(first.session.sync_status(), Ok(None));
     assert!(open_with_password(SYNC_PASSWORD, pending.sync_secret(), pending.file()).is_ok());
     first.session.commit_new_sync(pending).unwrap();
     let expected = SyncStatus {
-        location: HERE.into(),
+        provider_kind: "file".into(),
         highest_revision: 1,
     };
     assert_eq!(first.session.sync_status(), Ok(Some(expected)));
 }
 
 #[test]
+fn the_provider_settings_are_given_back_to_whoever_reads_and_writes_the_file() {
+    let mut first = device(1, &FakeClock::new());
+    assert_eq!(first.session.sync_provider(), Err(SyncError::NotEnabled));
+    first.turn_on(HERE);
+    assert_eq!(first.session.sync_provider(), Ok(at(HERE)));
+}
+
+#[test]
 fn a_sync_password_needs_twelve_characters() {
     let mut first = device(1, &FakeClock::new());
-    let short = first.session.prepare_new_sync("elevenchars", HERE, kdf());
+    let short = first
+        .session
+        .prepare_new_sync("elevenchars", at(HERE), kdf());
     assert_eq!(short.unwrap_err(), SyncError::PasswordTooShort);
-    let enough = first.session.prepare_new_sync("twelve chars", HERE, kdf());
+    let enough = first
+        .session
+        .prepare_new_sync("twelve chars", at(HERE), kdf());
     assert!(enough.is_ok());
 }
 
@@ -221,7 +237,9 @@ fn joining_needs_the_right_password_and_secret_and_changes_nothing_otherwise() {
         ("not the sync passphrase", secret),
         (SYNC_PASSWORD, SyncSecret::from_bytes([1; 16])),
     ] {
-        let refused = second.session.prepare_join(&cloud, secret, password, HERE);
+        let refused = second
+            .session
+            .prepare_join(&cloud, secret, password, at(HERE));
         let expected = SyncError::File(SyncFileError::UnwrapFailed);
         assert_eq!(refused.unwrap_err(), expected);
     }
@@ -239,7 +257,7 @@ fn identical_accounts_are_not_doubled_on_joining_and_the_preview_says_so() {
     second.add("only-second");
     let pending = second
         .session
-        .prepare_join(&cloud, secret, SYNC_PASSWORD, HERE)
+        .prepare_join(&cloud, secret, SYNC_PASSWORD, at(HERE))
         .unwrap();
     let expected = JoinPreview {
         added: 1,
@@ -403,29 +421,32 @@ fn after_a_password_change_other_devices_carry_on_and_keep_the_new_lock() {
 #[test]
 fn a_new_master_key_needs_a_new_place() {
     let mut pair = pair();
-    let same =
-        pair.first
-            .session
-            .prepare_new_master_key(&pair.first.password, SYNC_PASSWORD, HERE, kdf());
+    let same = pair.first.session.prepare_new_master_key(
+        &pair.first.password,
+        SYNC_PASSWORD,
+        at(HERE),
+        kdf(),
+    );
     assert_eq!(same.unwrap_err(), SyncError::SameLocation);
 }
 
 #[test]
 fn turning_sync_on_again_is_refused_while_it_is_on() {
     let mut pair = pair();
-    let again = pair
-        .first
-        .session
-        .prepare_new_sync(SYNC_PASSWORD, "cloud/other.mfasync", kdf());
+    let again =
+        pair.first
+            .session
+            .prepare_new_sync(SYNC_PASSWORD, at("cloud/other.mfasync"), kdf());
     assert_eq!(again.unwrap_err(), SyncError::AlreadyEnabled);
 }
 
 #[test]
 fn a_new_master_key_needs_sync_to_be_on() {
     let mut first = device(1, &FakeClock::new());
-    let refused = first
-        .session
-        .prepare_new_master_key(&first.password, SYNC_PASSWORD, HERE, kdf());
+    let refused =
+        first
+            .session
+            .prepare_new_master_key(&first.password, SYNC_PASSWORD, at(HERE), kdf());
     assert_eq!(refused.unwrap_err(), SyncError::NotEnabled);
 }
 
@@ -480,7 +501,7 @@ fn changing_anything_about_sync_needs_the_device_password() {
             .change_sync_password(wrong, &pair.cloud, "the new long passphrase", kdf())
             .unwrap_err(),
         session
-            .prepare_new_master_key(wrong, SYNC_PASSWORD, "cloud/second.mfasync", kdf())
+            .prepare_new_master_key(wrong, SYNC_PASSWORD, at("cloud/second.mfasync"), kdf())
             .unwrap_err(),
         session
             .replacement_sync_file(wrong, SYNC_PASSWORD, None, kdf())

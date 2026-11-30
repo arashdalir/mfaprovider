@@ -26,7 +26,7 @@ use crate::vault::sync_file::{
     SYNC_ID_LENGTH,
 };
 use crate::vault::sync_secret::SyncSecret;
-use crate::vault::sync_state::SyncState;
+use crate::vault::sync_state::{ProviderConfig, SyncState};
 
 pub const MIN_SYNC_PASSWORD_CHARS: usize = 12;
 
@@ -53,7 +53,7 @@ pub enum SyncError {
 /// What may be shown about sync; holds no secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncStatus {
-    pub location: String,
+    pub provider_kind: String,
     pub highest_revision: u64,
 }
 
@@ -118,9 +118,18 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// Locked.
     pub fn sync_status(&mut self) -> Result<Option<SyncStatus>, SyncError> {
         Ok(self.data()?.sync.as_ref().map(|sync| SyncStatus {
-            location: sync.location.clone(),
+            provider_kind: sync.provider.kind().to_owned(),
             highest_revision: sync.highest_revision,
         }))
+    }
+
+    /// The settings with which this device reaches its sync file. They may hold a password
+    /// or token: for the storage provider only.
+    ///
+    /// # Errors
+    /// [`SyncError::NotEnabled`] or locked.
+    pub fn sync_provider(&mut self) -> Result<ProviderConfig, SyncError> {
+        Ok(self.sync_state()?.provider.clone())
     }
 
     /// Builds the first sync file, to turn sync on.
@@ -131,14 +140,14 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     pub fn prepare_new_sync(
         &mut self,
         sync_password: &str,
-        location: &str,
+        provider: ProviderConfig,
         kdf: KdfParams,
     ) -> Result<PendingSyncSetup, SyncError> {
         check_sync_password(sync_password)?;
         if self.data()?.sync.is_some() {
             return Err(SyncError::AlreadyEnabled);
         }
-        self.new_sync_file(sync_password, location, kdf)
+        self.new_sync_file(sync_password, provider, kdf)
     }
 
     /// Replaces the master key and sync secret: a new sync file in a new place, which every
@@ -152,21 +161,21 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         &mut self,
         device_password: &str,
         sync_password: &str,
-        location: &str,
+        provider: ProviderConfig,
         kdf: KdfParams,
     ) -> Result<PendingSyncSetup, SyncError> {
         check_sync_password(sync_password)?;
         self.confirm_for_sync(device_password)?;
-        if self.sync_state()?.location == location {
+        if self.sync_state()?.provider == provider {
             return Err(SyncError::SameLocation);
         }
-        self.new_sync_file(sync_password, location, kdf)
+        self.new_sync_file(sync_password, provider, kdf)
     }
 
     fn new_sync_file(
         &mut self,
         sync_password: &str,
-        location: &str,
+        provider: ProviderConfig,
         kdf: KdfParams,
     ) -> Result<PendingSyncSetup, SyncError> {
         let sync_id = random_array::<SYNC_ID_LENGTH>(&mut self.rng);
@@ -174,7 +183,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             sync_id,
             master_key: random_key(&mut self.rng),
             sync_secret: SyncSecret::random(&mut self.rng),
-            location: location.to_owned(),
+            provider,
             highest_revision: 1,
         };
         let header = SyncHeader::lock(
@@ -207,7 +216,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         file: &[u8],
         secret: SyncSecret,
         sync_password: &str,
-        location: &str,
+        provider: ProviderConfig,
     ) -> Result<PendingJoin, SyncError> {
         self.data()?;
         let (master_key, opened) = open_with_password(sync_password, &secret, file)?;
@@ -216,7 +225,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
                 sync_id: opened.header.sync_id(),
                 master_key,
                 sync_secret: secret,
-                location: location.to_owned(),
+                provider,
                 highest_revision: opened.revision,
             },
             header: opened.header,

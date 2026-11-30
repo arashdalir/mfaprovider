@@ -2,7 +2,7 @@
 
 - Status: in-progress (phase 1)
 - Created: 2026-11-26
-- Updated: 2026-11-27
+- Updated: 2026-11-30
 - Related ADRs: ADR-0008 (accepted: sync via a user-selected cloud file, phased), ADR-0018 (accepted: master key, sync secret, merge rules); spec `docs/specs/sync-format-v1.md` (accepted); guide `docs/sync.md`, ADR-0011 (vault file format), ADR-0003, ADR-0010 (proposed)
 
 ## Goal
@@ -87,7 +87,11 @@ A share *link* to a password-protected folder is a web page, not something an ap
 - 2026-11-27: Pushed after the user’s GitHub sign-in; CI passed on 35603a8.
 - 2026-11-30: Phone (user): an entry for the app can be added by hand in Google Password Manager, but the password field does not suggest it. Opening the password manager did not lock the app. Whether it offers to save was not reported. The user parked the password manager topic for now, as no solution is known; ADR-0021 stays proposed.
 - 2026-11-30: User: sync is a good next task.
+- 2026-11-30: User: "start sync. importers can wait until after it." Step 3 started. Plan, test first, each part committed on its own:
+  (a) core + spec: `sync.location` becomes `sync.provider {kind, settings}` (settings wiped from memory when dropped, never in debug output or the status);
+  (b) core + spec: after a password change is uploaded, remember the new password lock and the ones it replaced, and report when a replaced one is seen again until the new one has been seen (ADR-0019);
+  (c) new crate `mfa-sync`: provider interface with guarantees, local file provider, a fake that can misbehave, a shared conformance suite, and one sync round (read, merge, write over that version, retry on conflict) tested with two devices.
+  Not in this step: screens, shell commands, Android.
 
 ## Next step
-1. Step 3: `mfa-sync` storage provider per ADR-0019, including its change of `sync.location` to `sync.provider` (core and format spec) and the warning when an old password lock returns.
-2. Parked: password managers (the review of ADR-0021 is still open).
+Parts (a) to (c) above.

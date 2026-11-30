@@ -37,4 +37,4 @@ pub use sync_file::{
     SyncId, SYNC_ID_LENGTH,
 };
 pub use sync_secret::{SyncSecret, SyncSecretError, SYNC_SECRET_LENGTH};
-pub use sync_state::SyncState;
+pub use sync_state::{ProviderConfig, SyncState};

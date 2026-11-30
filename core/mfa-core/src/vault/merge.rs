@@ -422,7 +422,7 @@ mod tests {
             data
         };
         let merged = merge(with("here"), with("there"));
-        assert_eq!(merged.data.sync.as_ref().unwrap().location, "here");
+        assert_eq!(merged.data.sync, with("here").sync);
         assert_eq!(flags(&merged), (false, false));
         assert_eq!(merge(vault(vec![], &[]), with("there")).data.sync, None);
     }

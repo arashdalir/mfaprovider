@@ -58,9 +58,10 @@ Inside its **encrypted local vault payload**, under the top-level key `sync`, as
 
 ```
 { "sync_id": <16 B>, "master_key": <32 B>, "sync_secret": <16 B>,
-  "location": text, "highest_revision": <unsigned> }
+  "provider": { "kind": text, "settings": { text: text } },
+  "highest_revision": <unsigned> }
 ```
-`location` is a file path, or on Android a document URI. It applies to this device only.
+`provider` says how this device reaches the file and applies to this device only (ADR-0019), for example kind `file` with `path`, `android-document` with `uri`, or `webdav` with `url`, `user` and `password`. Settings may hold sign-in details, so they exist only here.
 
 ## The sync secret as text and QR code
 - Text: the 16 bytes in base32 (RFC 4648 alphabet, no padding; 26 characters), followed by 2 check characters (the first 10 bits of SHA-256 of the 16 bytes), shown as 7 groups of 4. Input ignores case, spaces and hyphens.
