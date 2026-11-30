@@ -1,6 +1,6 @@
 # TASK-0024: The app's own context menu; no browser menu or shortcuts
 
-- Status: in-progress
+- Status: done
 - Created: 2026-11-27
 - Updated: 2026-11-30
 - Related ADRs: ADR-0022
@@ -26,6 +26,7 @@
 - 2026-11-27: User report (screenshot, Windows): the text-box menu on the password field has the webview's "Import passwords" item; a window at `edge://settings/autofill/passwords` showing a load error is beside it (presumably opened by that item). Proposed, awaiting the user: keep only the editing items in that menu.
 - 2026-11-30: User: remove "Import passwords"; no "Generate password" button. Menu and shortcuts are fine (Windows), long press on an account works on the phone. Plan: on Windows keep only an allowed list of editing items in the text-box menu, confirm the item names in a real window, then add this to ADR-0022 and mark it accepted.
 - 2026-11-30: Done: `text_menu.rs` (3 tests, shell 150, fmt and clippy ok). Checked in an isolated real window on the empty setup screen's password box: "Import passwords" is reported as `other` and is removed; left are emoji, undo, redo, cut, copy, paste, paste as plain text, select all, with separators between groups (read from the menu collection after filtering, by temporary logging since removed). No item was clicked. Criteria 2 and 3 rest on the user's report that menu and shortcuts are fine, and long press on the phone. ADR-0022 updated and accepted. The change is Windows only; no phone install needed.
+- 2026-11-30: CI passed on `7300814`. Task closed.
 
 ## Next step
-Push, check CI, then move this task to done.
+None.
