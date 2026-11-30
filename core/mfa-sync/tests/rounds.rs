@@ -1,0 +1,270 @@
+//! Two devices syncing through a provider, including one that misbehaves.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use mfa_core::otp::{OtpRegistry, Params};
+use mfa_core::secret::Secret;
+use mfa_core::vault::{
+    Clock, KdfParams, LockPolicy, MemoryStorage, NewEntry, ProviderConfig, Rng, SyncError,
+    SyncFileError, VaultSession,
+};
+use mfa_sync::{change_password_round, sync_round, MemoryProvider, RoundError, StorageProvider};
+
+const DEVICE_PASSWORD: &str = "a device password";
+const SYNC_PASSWORD: &str = "a long sync passphrase";
+const NEW_SYNC_PASSWORD: &str = "the changed sync passphrase";
+
+struct CountingRng(u8);
+
+impl Rng for CountingRng {
+    fn fill_bytes(&mut self, destination: &mut [u8]) {
+        for byte in destination {
+            *byte = self.0;
+            self.0 = self.0.wrapping_add(1);
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct TestClock(Rc<Cell<u64>>);
+
+impl TestClock {
+    fn tick(&self) {
+        self.0.set(self.0.get() + 1000);
+    }
+}
+
+impl Clock for TestClock {
+    fn unix_ms(&self) -> i64 {
+        1_700_000_000_000 + i64::try_from(self.0.get()).unwrap()
+    }
+
+    fn monotonic_ms(&self) -> u64 {
+        self.0.get()
+    }
+}
+
+type Device = VaultSession<MemoryStorage, TestClock, CountingRng>;
+
+struct Pair {
+    first: Device,
+    second: Device,
+    cloud: MemoryProvider,
+    clock: TestClock,
+}
+
+fn config() -> ProviderConfig {
+    ProviderConfig::new("memory", [])
+}
+
+fn device(seed: u8, clock: &TestClock) -> Device {
+    let mut device = VaultSession::new(
+        MemoryStorage::new(),
+        clock.clone(),
+        CountingRng(seed),
+        LockPolicy::default(),
+    );
+    device.create(DEVICE_PASSWORD, KdfParams::MINIMUM).unwrap();
+    device
+}
+
+/// Device 1 turned sync on; device 2 joined.
+fn pair() -> Pair {
+    let clock = TestClock::default();
+    let (mut first, mut second) = (device(1, &clock), device(100, &clock));
+    let mut cloud = MemoryProvider::new();
+
+    let setup = first
+        .prepare_new_sync(SYNC_PASSWORD, config(), KdfParams::MINIMUM)
+        .unwrap();
+    cloud.create(setup.file()).unwrap();
+    let secret = setup.sync_secret().clone();
+    first.commit_new_sync(setup).unwrap();
+
+    let found = cloud.read().unwrap().unwrap();
+    let join = second
+        .prepare_join(&found.bytes, secret, SYNC_PASSWORD, config())
+        .unwrap();
+    assert!(second.commit_join(join).unwrap().upload.is_none());
+
+    Pair {
+        first,
+        second,
+        cloud,
+        clock,
+    }
+}
+
+fn add(device: &mut Device, name: &str) {
+    let entry = NewEntry {
+        otp_type: "totp".into(),
+        issuer: "Example".into(),
+        account: name.into(),
+        secret: Secret::new(name.repeat(10).into_bytes()),
+        params: Params::new(),
+        icon: None,
+        tags: Vec::new(),
+        notes: String::new(),
+    };
+    device
+        .add_entry(entry, &OtpRegistry::with_builtins())
+        .unwrap();
+}
+
+fn names(device: &mut Device) -> Vec<String> {
+    let mut names: Vec<String> = device
+        .data()
+        .unwrap()
+        .entries
+        .iter()
+        .map(|entry| entry.account.clone())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn an_account_added_on_one_device_arrives_on_the_other() {
+    let mut pair = pair();
+    add(&mut pair.first, "new");
+
+    let sent = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+    let received = sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+
+    assert!(sent.wrote && !sent.local_changed);
+    assert!(received.local_changed && !received.wrote);
+    assert_eq!(names(&mut pair.second), ["new"]);
+}
+
+#[test]
+fn a_round_with_nothing_new_writes_nothing() {
+    let mut pair = pair();
+    let before = pair.cloud.contents();
+    let outcome = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+    assert!(!outcome.wrote);
+    assert_eq!(pair.cloud.contents(), before);
+}
+
+#[test]
+fn a_write_by_the_other_device_in_between_is_merged_not_replaced() {
+    let mut pair = pair();
+    add(&mut pair.first, "mine");
+    add(&mut pair.second, "theirs");
+    let before = pair.cloud.contents();
+    sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+    let after_theirs = pair.cloud.contents().unwrap();
+    pair.cloud.set_contents(before);
+    pair.cloud.change_before_next_write(after_theirs);
+
+    let outcome = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+
+    assert!(outcome.wrote && outcome.local_changed);
+    sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+    assert_eq!(names(&mut pair.first), ["mine", "theirs"]);
+    assert_eq!(names(&mut pair.second), ["mine", "theirs"]);
+}
+
+#[test]
+fn a_file_that_keeps_changing_is_given_up_on_without_losing_anything() {
+    let mut pair = pair();
+    add(&mut pair.first, "mine");
+    pair.cloud.keep_conflicting(true);
+
+    let result = sync_round(&mut pair.first, &mut pair.cloud);
+
+    assert_eq!(result, Err(RoundError::KeepsChanging));
+    pair.cloud.keep_conflicting(false);
+    assert!(sync_round(&mut pair.first, &mut pair.cloud).unwrap().wrote);
+}
+
+#[test]
+fn a_change_lost_to_an_old_copy_returns_at_that_devices_next_round() {
+    let mut pair = pair();
+    let old_copy = pair.cloud.contents();
+    add(&mut pair.first, "first-device");
+    sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+
+    pair.clock.tick();
+    pair.cloud.set_contents(old_copy);
+    add(&mut pair.second, "second-device");
+    sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+
+    let healed = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+    sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+    assert!(healed.wrote);
+    assert_eq!(names(&mut pair.first), ["first-device", "second-device"]);
+    assert_eq!(names(&mut pair.second), ["first-device", "second-device"]);
+}
+
+#[test]
+fn a_half_written_file_is_reported_and_left_alone() {
+    let mut pair = pair();
+    add(&mut pair.first, "mine");
+    pair.cloud.interrupt_next_write();
+
+    let interrupted = sync_round(&mut pair.first, &mut pair.cloud);
+    let half = pair.cloud.contents();
+    let next = sync_round(&mut pair.second, &mut pair.cloud);
+
+    assert!(matches!(interrupted, Err(RoundError::Provider(_))));
+    assert!(matches!(
+        next,
+        Err(RoundError::Sync(SyncError::File(
+            SyncFileError::InvalidHeader
+        )))
+    ));
+    assert_eq!(pair.cloud.contents(), half);
+    assert_eq!(names(&mut pair.first), ["mine"]);
+}
+
+#[test]
+fn a_missing_file_is_reported_and_not_created() {
+    let mut pair = pair();
+    pair.cloud.set_contents(None);
+
+    assert_eq!(
+        sync_round(&mut pair.first, &mut pair.cloud),
+        Err(RoundError::Missing)
+    );
+    assert_eq!(pair.cloud.contents(), None);
+}
+
+#[test]
+fn after_a_password_change_an_old_copy_coming_back_is_reported() {
+    let mut pair = pair();
+    let old_copy = pair.cloud.contents();
+    let changed = change_password_round(
+        &mut pair.first,
+        &mut pair.cloud,
+        DEVICE_PASSWORD,
+        NEW_SYNC_PASSWORD,
+        KdfParams::MINIMUM,
+    )
+    .unwrap();
+    pair.cloud.set_contents(old_copy);
+
+    let outcome = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+
+    assert!(changed.wrote);
+    assert!(outcome.old_password_returned);
+}
+
+#[test]
+fn a_password_change_that_could_not_be_written_is_not_watched_for() {
+    let mut pair = pair();
+    pair.cloud.keep_conflicting(true);
+    let changed = change_password_round(
+        &mut pair.first,
+        &mut pair.cloud,
+        DEVICE_PASSWORD,
+        NEW_SYNC_PASSWORD,
+        KdfParams::MINIMUM,
+    );
+    pair.cloud.keep_conflicting(false);
+
+    let outcome = sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+
+    assert_eq!(changed, Err(RoundError::KeepsChanging));
+    assert!(!outcome.old_password_returned);
+}

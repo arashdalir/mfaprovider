@@ -31,7 +31,8 @@ const WRAP_AAD_END: usize = 77;
 /// Everything up to the body nonce: authenticated by the body.
 const HEADER_LENGTH: usize = 125;
 const BODY_START: usize = 153;
-const MAX_FILE_LENGTH: usize = 64 * 1024 * 1024;
+/// Longer files are no sync files; storage need not even load them.
+pub const MAX_SYNC_FILE_LENGTH: usize = 64 * 1024 * 1024;
 
 pub type SyncId = [u8; SYNC_ID_LENGTH];
 /// Tells password locks apart: the SHA-256 of a header.
@@ -221,7 +222,7 @@ fn parse(file: &[u8]) -> Result<Parsed<'_>, SyncFileError> {
     if !file.starts_with(MAGIC) {
         return Err(SyncFileError::NotASyncFile);
     }
-    if file.len() > MAX_FILE_LENGTH || file.len() < BODY_START {
+    if file.len() > MAX_SYNC_FILE_LENGTH || file.len() < BODY_START {
         return Err(SyncFileError::InvalidHeader);
     }
     if u16::from_be_bytes(array_at(file, 8)) != VERSION

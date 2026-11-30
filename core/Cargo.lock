@@ -459,6 +459,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mfa-sync"
+version = "0.0.0"
+dependencies = [
+ "mfa-core",
+ "mfa-storage",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
