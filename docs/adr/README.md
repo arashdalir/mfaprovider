@@ -28,3 +28,4 @@
 | [0024](0024-password-strength-meter.md) | New passwords are rated (zxcvbn, in the core) and must be at least "Fair" | proposed |
 | [0025](0025-device-password-before-moving-the-sync-file.md) | The device password before moving the sync file | accepted |
 | [0026](0026-choosing-the-sync-file-on-desktop.md) | Choosing the sync file on desktop: a dialog owned by the Rust side | accepted |
+| [0027](0027-protecting-the-local-vault-after-a-leak.md) | Protecting the local vault: new vault key on password change; second secret later | proposed |
