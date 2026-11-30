@@ -38,7 +38,7 @@ A share *link* to a password-protected folder is a web page, not something an ap
 ## Breakdown of phase 1
 1. [x] Core: pure merge of two `VaultData` with tests (ADR-0018 rules). Does not depend on the key decision.
 2. [x] Core: sync file container (spec, with golden vector), sync secret text form, typed `sync` field in the local vault (never copied into the sync file or an export, with tests), turn on / join / sync cycle / change sync password / new master key. (ADR-0018 and the spec accepted 2026-11-27.)
-3. [ ] `mfa-sync`: `StorageProvider` trait (read with version, write only over that version), file implementation, fake for tests.
+3. [x] `mfa-sync`: `StorageProvider` trait (read with version, write only over that version), file implementation, fake for tests.
 4. [ ] Shell and UI: turn on / join (scan or type the secret) / turn off, recovery sheet, choose the file, status and warnings, change sync password, new master key, replace a damaged file, conflicted copies. Device password before changes, sync password twice for a repair (ADR-0020); names and one secret per form (ADR-0021). Keep `docs/sync.md` true to what is built.
 5. [ ] Android: Storage Access Framework plugin (pick or create a document, keep the permission); the picker excuse of ADR-0017 applies. **Biggest unknown:** whether the Drive and OneDrive apps give a lasting, writable document, and their writes are not atomic. Try this on the user's phone early.
 6. [ ] Tried across the PC and the phone; results recorded here.
@@ -92,6 +92,15 @@ A share *link* to a password-protected folder is a web page, not something an ap
   (b) core + spec: after a password change is uploaded, remember the new password lock and the ones it replaced, and report when a replaced one is seen again until the new one has been seen (ADR-0019);
   (c) new crate `mfa-sync`: provider interface with guarantees, local file provider, a fake that can misbehave, a shared conformance suite, and one sync round (read, merge, write over that version, retry on conflict) tested with two devices.
   Not in this step: screens, shell commands, Android.
+- 2026-11-30: **Step 3 done** (nothing in the app calls it yet). (a) and (b) are in core and the format spec. (c) crate `mfa-sync`: `StorageProvider`, `FileProvider`, `MemoryProvider` (fake), `conformance::check` (run on both), `sync_round` and `change_password_round` (3 attempts on conflict; a missing file is reported, never created). Checked locally: core 242 + 114 + 8 + 4 and mfa-sync 8 + 9 tests, shell 150, fmt, clippy, core `cargo deny`. The tests for (a) and (b) were seen failing first; those of (c) were written first but only run once the code existed.
+  Points for later:
+  - "A new master key needs a new place" compares the whole provider settings. That is right for a path or document address; for WebDAV (phase 2) a changed sign-in alone must not count as a new place.
+  - ADR-0019's "reads again before writing where the provider can refresh": there is no refresh in the interface; a file has nothing to refresh. Decide for Android (step 5).
+  - ADR-0019's "checks again at the next opportunity after writing" is scheduling, for step 4.
+  - Moving the sync file to another provider (ADR-0019) has no operation yet. Whether it asks for the device password is open (ADR-0020 does not list it).
+  - A repair has no round in `mfa-sync` yet; step 4 writes `replacement_sync_file` over the version it showed the user.
 
 ## Next step
-Parts (a) to (c) above.
+1. Push, check CI.
+2. Step 4: shell and UI (see the breakdown), with ADR-0020. Include the old-password warning (`old_password_returned`) and `older_than_seen`.
+3. Parked: password managers (the review of ADR-0021 is still open).

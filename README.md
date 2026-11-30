@@ -7,7 +7,7 @@ Status: in development, not yet released or security-reviewed. Architecture and 
 ## Layout
 | Path | Purpose |
 |------|---------|
-| `core/` | Rust workspace: domain, crypto, vault (no I/O) |
+| `core/` | Rust workspace: domain, crypto and vault (no I/O); file storage, import formats and sync storage |
 | `app/` | React + TypeScript + Tailwind + shadcn/ui, and the Tauri shell in `app/src-tauri` |
 | `docs/` | ADRs, tasks, session notes |
 

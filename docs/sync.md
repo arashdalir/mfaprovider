@@ -1,6 +1,6 @@
 # Sync: how your accounts get to your other devices
 
-> **Status: not yet available.** The core logic (file format, keys, merging and the sync steps) is written and tested. The app cannot read or write a sync file yet and has no sync screens. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
+> **Status: not yet available.** The core logic (file format, keys, merging and the sync steps) and the code that reads and writes a sync file on a computer are written and tested. The app does not use them yet and has no sync screens. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
 
 Add an account on one device and it appears on the others. There is no mfa-provider server: your devices share one **encrypted file** that you place where your own cloud app (or Syncthing, or similar) carries it between them. Sync is off until you turn it on.
 
@@ -116,6 +116,7 @@ They can delete it, damage it or put back an old version. They cannot read it or
 - A damaged or altered file is reported and **not** overwritten. Your local vaults are intact; you can write a fresh sync file.
 - A missing file is reported and not silently recreated.
 - If the file is older than one a device has already seen, that device warns you. A device that is just joining cannot know this.
+- A device writing from an old copy can bring an old sync password back. After you change the password, the device you changed it on warns you if that happens before it has read the new one from the file again; change the password once more to put it right. Once it has read the new one it stops watching, and your other devices do not give this warning.
 
 ### Changing the password or the master key
 | You want to | Use | Effect |
