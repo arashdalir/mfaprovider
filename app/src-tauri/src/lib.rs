@@ -4,6 +4,8 @@ pub mod ipc;
 #[cfg(any(target_os = "android", test))]
 mod keystore;
 pub mod platform;
+#[cfg(any(windows, test))]
+mod text_menu;
 
 use std::time::Duration;
 
@@ -68,6 +70,7 @@ pub fn run() {
             #[cfg(windows)]
             for window in app.webview_windows().values() {
                 browser_shortcuts::disable(window)?;
+                text_menu::limit_to_editing(window)?;
             }
             Ok(())
         })

@@ -41,6 +41,7 @@ Make the app build and run on Android: toolchain and CI job, `BiometricProvider`
 - 2026-11-27: Added the CI job `Android debug APK` (builds arm64, checks the APK's application id) and `docs/android.md`; README status line updated.
 
 - 2026-11-27: CI green on 9ad9c48, including the new Android job.
+- 2026-11-30: Phone (user): reading a QR code from an image does not lock the app; "the app locked otherwise" (answer to the check of the home screen, also after a picker).
 
 ## Next step
-Still to check on the phone: read a QR image through the picker (no lock); go to the home screen and back, also after using a picker (locks). Secrets-in-logs review and a signed release build go with TASK-0013.
+Secrets-in-logs review and a signed release build go with TASK-0013. Still unticked above: biometric criterion (periodic password prompt) and the secrets-in-logs part.
