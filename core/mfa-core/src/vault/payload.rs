@@ -9,7 +9,7 @@ use zeroize::{Zeroize, Zeroizing};
 use super::error::VaultError;
 use super::model::{Entry, EntryId, Extra, Tombstone, VaultData};
 use super::sync_secret::SyncSecret;
-use super::sync_state::{ProviderConfig, SyncState};
+use super::sync_state::{PasswordChange, ProviderConfig, SyncState};
 use crate::otp::Params;
 use crate::secret::Secret;
 
@@ -244,7 +244,7 @@ fn shared_fields(data: &VaultData) -> BTreeMap<String, Value> {
 }
 
 fn sync_value(sync: &SyncState) -> Value {
-    let fields = BTreeMap::from([
+    let mut fields = BTreeMap::from([
         ("sync_id".to_owned(), Value::Bytes(sync.sync_id.to_vec())),
         (
             "master_key".to_owned(),
@@ -260,7 +260,28 @@ fn sync_value(sync: &SyncState) -> Value {
             Value::Integer(sync.highest_revision.into()),
         ),
     ]);
+    if let Some(change) = &sync.password_change {
+        fields.insert("password_change".to_owned(), password_change_value(change));
+    }
     map_value(fields, &Extra::new())
+}
+
+fn password_change_value(change: &PasswordChange) -> Value {
+    let old_locks = change
+        .old_locks
+        .iter()
+        .map(|lock| Value::Bytes(lock.to_vec()))
+        .collect();
+    map_value(
+        BTreeMap::from([
+            (
+                "new_lock".to_owned(),
+                Value::Bytes(change.new_lock.to_vec()),
+            ),
+            ("old_locks".to_owned(), Value::Array(old_locks)),
+        ]),
+        &Extra::new(),
+    )
 }
 
 fn provider_value(provider: &ProviderConfig) -> Value {
@@ -420,11 +441,37 @@ fn decode_sync(value: Value) -> Result<SyncState, VaultError> {
         provider: decode_provider(fields.take("provider")?)?,
         highest_revision: u64::try_from(fields.int("highest_revision")?)
             .map_err(|_| invalid("`highest_revision` is out of range"))?,
+        password_change: fields
+            .0
+            .remove("password_change")
+            .map(decode_password_change)
+            .transpose()?,
     };
     if !fields.into_extra().is_empty() {
         return Err(invalid("unknown sync setting"));
     }
     Ok(state)
+}
+
+fn decode_password_change(value: Value) -> Result<PasswordChange, VaultError> {
+    let mut fields = Fields::parse(value, "password change")?;
+    let change = PasswordChange {
+        new_lock: fields.fixed_bytes("new_lock")?,
+        old_locks: fields
+            .array("old_locks")?
+            .into_iter()
+            .map(|lock| match lock {
+                Value::Bytes(bytes) => bytes
+                    .try_into()
+                    .map_err(|_| invalid("an old lock must be 32 bytes")),
+                _ => Err(wrong_type("old_locks", "a list of bytes")),
+            })
+            .collect::<Result<_, _>>()?,
+    };
+    if !fields.into_extra().is_empty() {
+        return Err(invalid("unknown password change field"));
+    }
+    Ok(change)
 }
 
 fn decode_provider(value: Value) -> Result<ProviderConfig, VaultError> {
@@ -500,6 +547,7 @@ fn decode_tags(items: Vec<Value>) -> Result<Vec<String>, VaultError> {
 mod tests {
     use super::super::test_support::{id, sample_vault};
     use super::*;
+    use crate::vault::sync_state::PasswordChange;
     use crate::vault::test_support::sync_state;
 
     fn encoded(value: &Value) -> Vec<u8> {
@@ -693,6 +741,18 @@ mod tests {
         assert!(with_provider(provider(settings(int(1)), None)).is_err());
         assert!(with_provider(provider(settings(text("here")), Some("more"))).is_err());
         assert!(with_provider(text("here")).is_err());
+    }
+
+    #[test]
+    fn a_watched_password_change_survives_the_local_payload() {
+        let mut data = sample_vault();
+        let mut sync = sync_state("somewhere");
+        sync.password_change = Some(PasswordChange {
+            new_lock: [1; 32],
+            old_locks: vec![[2; 32], [3; 32]],
+        });
+        data.sync = Some(sync);
+        assert_eq!(decode(&encode(&data).unwrap()).unwrap(), data);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use std::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -34,6 +34,8 @@ const BODY_START: usize = 153;
 const MAX_FILE_LENGTH: usize = 64 * 1024 * 1024;
 
 pub type SyncId = [u8; SYNC_ID_LENGTH];
+/// Tells password locks apart: the SHA-256 of a header.
+pub type LockId = [u8; 32];
 pub type MasterKey = Zeroizing<[u8; KEY_LENGTH]>;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -99,6 +101,11 @@ impl SyncHeader {
     #[must_use]
     pub fn sync_id(&self) -> SyncId {
         array_at(&self.0, 12)
+    }
+
+    #[must_use]
+    pub fn lock_id(&self) -> LockId {
+        Sha256::digest(self.0).into()
     }
 
     /// A complete sync file with this header.
@@ -271,8 +278,6 @@ fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use std::fmt::Write;
-
-    use sha2::Digest;
 
     use super::*;
     use crate::vault::test_support::{sample_vault, CountingRng};

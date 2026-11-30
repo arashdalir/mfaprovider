@@ -6,7 +6,7 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use super::sync_file::{MasterKey, SyncId};
+use super::sync_file::{LockId, MasterKey, SyncId};
 use super::sync_secret::SyncSecret;
 
 #[derive(PartialEq, Eq)]
@@ -18,6 +18,52 @@ pub struct SyncState {
     pub provider: ProviderConfig,
     /// The highest revision of the file this device has seen or written.
     pub highest_revision: u64,
+    /// Set while this device still watches for the password it replaced.
+    pub password_change: Option<PasswordChange>,
+}
+
+/// A password change this device wrote and has not seen in the file again (ADR-0019). A
+/// device writing from an old copy can put a replaced password lock back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PasswordChange {
+    pub new_lock: LockId,
+    pub old_locks: Vec<LockId>,
+}
+
+impl SyncState {
+    /// Looks at the lock of a file just read, and says whether this device has replaced
+    /// it. Any other lock ends the watch: the new one has arrived, or has itself been
+    /// replaced by another device.
+    pub(super) fn check_lock(&mut self, seen: &LockId) -> bool {
+        let replaced = self
+            .password_change
+            .as_ref()
+            .is_some_and(|change| change.old_locks.contains(seen));
+        if !replaced {
+            self.password_change = None;
+        }
+        replaced
+    }
+
+    /// What to watch for once `new_lock` has been written over `current`. Locks from an
+    /// earlier change that is still being watched stay on the list.
+    pub(super) fn change_of_lock(&self, current: LockId, new_lock: LockId) -> PasswordChange {
+        let mut old_locks = self
+            .password_change
+            .as_ref()
+            .map_or_else(Vec::new, |earlier| {
+                let mut locks = earlier.old_locks.clone();
+                locks.push(earlier.new_lock);
+                locks
+            });
+        if !old_locks.contains(&current) {
+            old_locks.push(current);
+        }
+        PasswordChange {
+            new_lock,
+            old_locks,
+        }
+    }
 }
 
 impl fmt::Debug for SyncState {

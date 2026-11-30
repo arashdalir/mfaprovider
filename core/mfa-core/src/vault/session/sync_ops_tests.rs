@@ -117,7 +117,7 @@ impl Device {
     fn write(&mut self, cloud: &mut Vec<u8>, upload: Option<Upload>) {
         if let Some(upload) = upload {
             cloud.clone_from(&upload.file);
-            self.session.record_upload(upload.revision).unwrap();
+            self.session.record_upload(&upload).unwrap();
         }
     }
 
@@ -315,6 +315,7 @@ fn a_round_with_nothing_new_writes_neither_the_file_nor_the_vault() {
         upload: None,
         local_changed: false,
         older_than_seen: false,
+        old_password_returned: false,
     };
     assert_eq!(step, nothing);
     assert_eq!(pair.first.storage.bytes(), before);
@@ -586,4 +587,95 @@ fn if_the_vault_cannot_be_saved_nothing_is_offered_for_upload() {
         .unwrap()
         .upload
         .is_some());
+}
+
+const CHANGED_PASSWORD: &str = "the changed sync passphrase";
+
+impl Device {
+    /// A password change that reaches the file.
+    fn change_password(&mut self, cloud: &mut Vec<u8>, new_password: &str) {
+        let step = self
+            .session
+            .change_sync_password(&self.password, cloud, new_password, kdf())
+            .unwrap();
+        self.write(cloud, step.upload);
+    }
+
+    fn sees_old_password(&mut self, file: &[u8]) -> bool {
+        self.session.sync(file).unwrap().old_password_returned
+    }
+}
+
+#[test]
+fn an_old_password_lock_that_returns_after_a_change_is_reported() {
+    let mut pair = pair();
+    let before = pair.cloud.clone();
+    pair.first
+        .change_password(&mut pair.cloud, CHANGED_PASSWORD);
+
+    assert!(pair.first.sees_old_password(&before));
+    assert!(pair.first.sees_old_password(&before));
+}
+
+#[test]
+fn once_the_new_lock_has_been_seen_an_old_copy_is_no_longer_reported() {
+    let mut pair = pair();
+    let before = pair.cloud.clone();
+    pair.first
+        .change_password(&mut pair.cloud, CHANGED_PASSWORD);
+
+    assert!(!pair.first.sees_old_password(&pair.cloud.clone()));
+    assert!(!pair.first.sees_old_password(&before));
+}
+
+#[test]
+fn a_password_change_that_was_never_written_is_not_watched_for() {
+    let mut pair = pair();
+    pair.first
+        .session
+        .change_sync_password(&pair.first.password, &pair.cloud, CHANGED_PASSWORD, kdf())
+        .unwrap();
+
+    assert!(!pair.first.sees_old_password(&pair.cloud.clone()));
+}
+
+#[test]
+fn the_watch_for_an_old_lock_survives_a_restart() {
+    let mut pair = pair();
+    let before = pair.cloud.clone();
+    pair.first
+        .change_password(&mut pair.cloud, CHANGED_PASSWORD);
+
+    pair.first.session.lock();
+    pair.first.session.unlock(&pair.first.password).unwrap();
+
+    assert!(pair.first.sees_old_password(&before));
+}
+
+#[test]
+fn changing_again_while_an_old_lock_is_back_watches_for_both_earlier_locks() {
+    let mut pair = pair();
+    let original = pair.cloud.clone();
+    pair.first
+        .change_password(&mut pair.cloud, CHANGED_PASSWORD);
+    let between = pair.cloud.clone();
+    pair.cloud.clone_from(&original);
+    pair.first
+        .change_password(&mut pair.cloud, "yet another sync passphrase");
+
+    assert!(pair.first.sees_old_password(&original));
+    assert!(pair.first.sees_old_password(&between));
+}
+
+#[test]
+fn a_later_change_by_another_device_is_not_an_old_password() {
+    let mut pair = pair();
+    let before = pair.cloud.clone();
+    pair.first
+        .change_password(&mut pair.cloud, CHANGED_PASSWORD);
+    pair.second
+        .change_password(&mut pair.cloud, "the other device's passphrase");
+
+    assert!(!pair.first.sees_old_password(&pair.cloud.clone()));
+    assert!(!pair.first.sees_old_password(&before));
 }

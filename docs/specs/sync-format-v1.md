@@ -59,9 +59,12 @@ Inside its **encrypted local vault payload**, under the top-level key `sync`, as
 ```
 { "sync_id": <16 B>, "master_key": <32 B>, "sync_secret": <16 B>,
   "provider": { "kind": text, "settings": { text: text } },
-  "highest_revision": <unsigned> }
+  "highest_revision": <unsigned>,
+  "password_change": { "new_lock": <32 B>, "old_locks": [ <32 B>, ... ] }   (optional) }
 ```
 `provider` says how this device reaches the file and applies to this device only (ADR-0019), for example kind `file` with `path`, `android-document` with `uri`, or `webdav` with `url`, `user` and `password`. Settings may hold sign-in details, so they exist only here.
+
+`password_change` is present from the moment this device has written a new sync password until it reads the file again with a lock that is not in `old_locks`. A lock is identified by the SHA-256 of bytes `0..125`. Reading a file whose lock is in `old_locks` means an older copy put a replaced password back (ADR-0019).
 
 ## The sync secret as text and QR code
 - Text: the 16 bytes in base32 (RFC 4648 alphabet, no padding; 26 characters), followed by 2 check characters (the first 10 bits of SHA-256 of the 16 bytes), shown as 7 groups of 4. Input ignores case, spaces and hyphens.

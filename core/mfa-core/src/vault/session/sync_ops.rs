@@ -26,7 +26,7 @@ use crate::vault::sync_file::{
     SYNC_ID_LENGTH,
 };
 use crate::vault::sync_secret::SyncSecret;
-use crate::vault::sync_state::{ProviderConfig, SyncState};
+use crate::vault::sync_state::{PasswordChange, ProviderConfig, SyncState};
 
 pub const MIN_SYNC_PASSWORD_CHARS: usize = 12;
 
@@ -63,6 +63,7 @@ pub struct SyncStatus {
 pub struct Upload {
     pub file: Vec<u8>,
     pub revision: u64,
+    password_change: Option<PasswordChange>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,6 +73,9 @@ pub struct SyncStep {
     pub local_changed: bool,
     /// The file is older than one this device has seen: an old read or a restored copy.
     pub older_than_seen: bool,
+    /// The file has a password lock that this device has replaced: the old password opens
+    /// it again. Changing the password once more puts that right.
+    pub old_password_returned: bool,
 }
 
 /// A sync file with new keys that is not yet in use: sync being turned on, or a new master
@@ -185,6 +189,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             sync_secret: SyncSecret::random(&mut self.rng),
             provider,
             highest_revision: 1,
+            password_change: None,
         };
         let header = SyncHeader::lock(
             sync_password,
@@ -227,6 +232,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
                 sync_secret: secret,
                 provider,
                 highest_revision: opened.revision,
+                password_change: None,
             },
             header: opened.header,
             remote: opened.data,
@@ -269,6 +275,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             upload,
             local_changed,
             older_than_seen: false,
+            old_password_returned: false,
         })
     }
 
@@ -287,8 +294,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         };
         Ok(SyncStep {
             upload,
-            local_changed: round.local_changed,
-            older_than_seen: round.older_than_seen,
+            ..round.report
         })
     }
 
@@ -309,10 +315,14 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         self.confirm_for_sync(device_password)?;
         let round = self.absorb(file)?;
         let header = self.new_header(new_password, kdf)?;
+        let mut upload = self.upload(&header, &round.master_key, round.seen)?;
+        upload.password_change = Some(
+            self.sync_state()?
+                .change_of_lock(round.header.lock_id(), header.lock_id()),
+        );
         Ok(SyncStep {
-            upload: Some(self.upload(&header, &round.master_key, round.seen)?),
-            local_changed: round.local_changed,
-            older_than_seen: round.older_than_seen,
+            upload: Some(upload),
+            ..round.report
         })
     }
 
@@ -348,13 +358,17 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     ///
     /// # Errors
     /// [`SyncError::NotEnabled`], locked, or the vault cannot be saved.
-    pub fn record_upload(&mut self, revision: u64) -> Result<(), SyncError> {
-        if self.sync_state()?.highest_revision >= revision {
+    pub fn record_upload(&mut self, upload: &Upload) -> Result<(), SyncError> {
+        let seen = self.sync_state()?.highest_revision;
+        if seen >= upload.revision && upload.password_change.is_none() {
             return Ok(());
         }
         self.change_for_sync(|data| {
             if let Some(sync) = &mut data.sync {
-                sync.highest_revision = revision;
+                sync.highest_revision = seen.max(upload.revision);
+                if let Some(change) = &upload.password_change {
+                    sync.password_change = Some(change.clone());
+                }
             }
         })
     }
@@ -416,9 +430,13 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         let merged = merge(take(&mut unlocked.data), remote);
         unlocked.data = merged.data;
         let mut must_save = merged.local_changed || unlocked.dirty;
+        let mut old_password_returned = false;
         if let Some(sync) = &mut unlocked.data.sync {
             must_save |= sync.highest_revision != seen;
             sync.highest_revision = seen;
+            let watched = sync.password_change.is_some();
+            old_password_returned = sync.check_lock(&header.lock_id());
+            must_save |= watched && !old_password_returned;
         }
         if must_save {
             self.save_now()?;
@@ -427,9 +445,13 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             header,
             master_key,
             seen,
-            local_changed: merged.local_changed,
             file_lacks_something: merged.remote_changed,
-            older_than_seen: revision < highest,
+            report: SyncStep {
+                upload: None,
+                local_changed: merged.local_changed,
+                older_than_seen: revision < highest,
+                old_password_returned,
+            },
         })
     }
 
@@ -475,6 +497,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         Ok(Upload {
             file: self.seal_current(header, master_key, revision)?,
             revision,
+            password_change: None,
         })
     }
 
@@ -494,9 +517,9 @@ struct Round {
     header: SyncHeader,
     master_key: MasterKey,
     seen: u64,
-    local_changed: bool,
     file_lacks_something: bool,
-    older_than_seen: bool,
+    /// What the caller is told, still without an upload.
+    report: SyncStep,
 }
 
 /// Counted after Unicode normalisation, the form the key is derived from.

@@ -133,5 +133,6 @@ pub(crate) fn sync_state(location: &str) -> super::sync_state::SyncState {
         sync_secret: super::sync_secret::SyncSecret::from_bytes([0x53; 16]),
         provider: super::sync_state::ProviderConfig::new("file", [("path", location)]),
         highest_revision: 4,
+        password_change: None,
     }
 }
