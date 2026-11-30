@@ -4,6 +4,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mfa_core::biometric::BiometricProvider;
+use mfa_core::password_strength::password_strength;
 use mfa_core::vault::SystemEvent;
 use mfa_storage::FileStorage;
 use tauri::State;
@@ -13,7 +14,7 @@ use super::device_settings::FileSettings;
 use super::dto::{
     BiometricStatus, DraftEditsRequest, DraftView, DuplicateView, EntryChangesRequest, EntryView,
     ImportChoice, ImportFormatView, ImportPreview, ImportResult, NewEntryRequest, OtpTypeView,
-    RevealedSecret, VaultStatus,
+    PasswordStrengthView, RevealedSecret, VaultStatus,
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::service::{VaultService, decode_base64_file};
@@ -50,6 +51,12 @@ pub async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, Ipc
 #[tauri::command]
 pub async fn list_otp_types(state: State<'_, AppState>) -> Result<Vec<OtpTypeView>, IpcError> {
     Ok(state.service().otp_types())
+}
+
+/// How hard a password being chosen is to guess (ADR-0024). It needs no vault.
+#[tauri::command]
+pub async fn rate_password(password: String) -> PasswordStrengthView {
+    password_strength(&Zeroizing::new(password)).into()
 }
 
 #[tauri::command]

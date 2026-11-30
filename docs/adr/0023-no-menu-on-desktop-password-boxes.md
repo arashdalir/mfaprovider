@@ -11,9 +11,11 @@ On desktop it should not appear on password boxes, and they should have the usua
 ## Options considered
 1. **No menu on desktop password boxes.** Pasting needs the keyboard.
 2. Our own menu with Paste and Show/Hide password, reading the clipboard through a Rust command.
-   Tried: right-click did not work in the real window (cause not investigated). It would also
-   have let the app's screens read the clipboard, and added a dependency under a licence not yet
-   allowed. The user dropped it as unnecessary.
+   Tried: the user reported that right-click did not work. Found afterwards: the clipboard
+   command was missing from Tauri's list of allowed commands, so Paste would have been refused;
+   whether that explains the whole report was not checked. It would also have let the app's
+   screens read the clipboard, and added a dependency under a licence not yet allowed. The user
+   dropped it as unnecessary.
 3. The webview's menu cut down to Paste plus an added item. More COM code, Windows only.
 
 ## Decision

@@ -78,6 +78,7 @@ pub fn run() {
             commands::vault_status,
             commands::list_otp_types,
             commands::create_vault,
+            commands::rate_password,
             commands::unlock,
             commands::biometric_status,
             commands::biometric_enable,

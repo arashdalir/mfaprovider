@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use mfa_core::otp::{OtpRegistry, ParamKind, ParamSpec, Params};
+use mfa_core::password_strength::PasswordStrength;
 use mfa_core::secret::Secret;
 use mfa_core::vault::{CodeOutcome, Entry, EntryChanges, EntryCode, EntryId, NewEntry, VaultData};
 use mfa_formats::otpauth::to_otpauth;
@@ -22,6 +23,23 @@ use super::error::IpcError;
 pub struct VaultStatus {
     pub exists: bool,
     pub unlocked: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct PasswordStrengthView {
+    /// From 0, guessed almost at once, to 4.
+    pub score: u8,
+    pub warning: Option<String>,
+}
+
+impl From<PasswordStrength> for PasswordStrengthView {
+    fn from(strength: PasswordStrength) -> Self {
+        Self {
+            score: strength.score,
+            warning: strength.warning,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, TS)]

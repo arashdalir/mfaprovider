@@ -100,6 +100,8 @@ A share *link* to a password-protected folder is a web page, not something an ap
   - Moving the sync file to another provider (ADR-0019) has no operation yet. Whether it asks for the device password is open (ADR-0020 does not list it).
   - A repair has no round in `mfa-sync` yet; step 4 writes `replacement_sync_file` over the version it showed the user.
 - 2026-11-30: Pushed; CI passed on 6670cb5.
+- 2026-11-30: step 4 screens that set a sync password use `PasswordStrengthMeter` (ADR-0024,
+  TASK-0026).
 
 ## Next step
 1. Step 4: shell and UI (see the breakdown), with ADR-0020. Include the old-password warning (`old_password_returned`) and `older_than_seen`.

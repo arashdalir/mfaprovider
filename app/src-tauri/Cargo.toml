@@ -36,6 +36,13 @@ png = "0.18.1"
 qrcode = { version = "0.15.0", default-features = false }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
 
+# Rating a password as it is typed is slow unoptimised too.
+[profile.dev.package.zxcvbn]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
+
 # Key derivation is slow unoptimised; keep unlock-heavy tests fast.
 [profile.dev.package.argon2]
 opt-level = 3

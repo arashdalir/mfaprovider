@@ -25,3 +25,4 @@
 | [0021](0021-password-manager-names.md) | Password managers: a user name per secret, one secret per form | proposed |
 | [0022](0022-no-browser-menu-or-shortcuts.md) | No browser menu or shortcuts in the app; accounts get their own menu | accepted |
 | [0023](0023-no-menu-on-desktop-password-boxes.md) | Password boxes: eye button, no context menu on desktop | proposed |
+| [0024](0024-password-strength-meter.md) | Password strength meter: zxcvbn in the core, advice only | proposed |

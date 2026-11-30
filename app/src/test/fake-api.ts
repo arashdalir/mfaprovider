@@ -10,6 +10,7 @@ export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
     listOtpTypes: vi.fn().mockResolvedValue([]),
     createVault: resolved(),
     unlock: resolved(),
+    ratePassword: vi.fn().mockResolvedValue({ score: 0, warning: null }),
     lock: resolved(),
     recordActivity: resolved(),
     setIdleLock: resolved(),

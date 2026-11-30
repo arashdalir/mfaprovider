@@ -19,6 +19,7 @@ import type { IpcError } from "./generated/IpcError";
 import type { IpcErrorCode } from "./generated/IpcErrorCode";
 import type { NewEntryRequest } from "./generated/NewEntryRequest";
 import type { OtpTypeView } from "./generated/OtpTypeView";
+import type { PasswordStrengthView } from "./generated/PasswordStrengthView";
 import type { RevealedSecret } from "./generated/RevealedSecret";
 import type { VaultStatus } from "./generated/VaultStatus";
 
@@ -76,6 +77,7 @@ export const ipc = {
   listOtpTypes: () => call<OtpTypeView[]>("list_otp_types"),
   createVault: (password: string) => call<void>("create_vault", { password }),
   unlock: (password: string) => call<void>("unlock", { password }),
+  ratePassword: (password: string) => call<PasswordStrengthView>("rate_password", { password }),
   lock: () => call<void>("lock"),
   /** The app left the screen; the core locks the vault if its policy says so. */
   reportBackgrounded: () => call<void>("report_backgrounded"),

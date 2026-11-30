@@ -2,5 +2,6 @@
 
 pub mod biometric;
 pub mod otp;
+pub mod password_strength;
 pub mod secret;
 pub mod vault;

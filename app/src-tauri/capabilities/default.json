@@ -7,6 +7,7 @@
     "allow-vault-status",
     "allow-list-otp-types",
     "allow-create-vault",
+    "allow-rate-password",
     "allow-unlock",
     "allow-biometric-status",
     "allow-biometric-enable",

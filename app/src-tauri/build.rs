@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "vault_status",
     "list_otp_types",
     "create_vault",
+    "rate_password",
     "unlock",
     "biometric_status",
     "biometric_enable",

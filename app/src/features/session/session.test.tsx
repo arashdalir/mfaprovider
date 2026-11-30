@@ -28,6 +28,15 @@ describe("CreateVaultScreen", () => {
     expect(api.createVault).not.toHaveBeenCalled();
   });
 
+  it("rates the password being chosen, not its repeat", async () => {
+    const ratePassword = vi.fn().mockResolvedValue({ score: 1, warning: null });
+    render(withApi(fakeApi({ ratePassword }), <CreateVaultScreen onCreated={vi.fn()} />));
+    await userEvent.type(screen.getByLabelText("Device password"), "abc");
+    await userEvent.type(screen.getByLabelText("Repeat device password"), "abd");
+    expect(await screen.findByText("Strength: Weak")).toBeInTheDocument();
+    expect(ratePassword).not.toHaveBeenCalledWith("abd");
+  });
+
   it("flags a mismatching repeat", async () => {
     const api = fakeApi();
     render(withApi(api, <CreateVaultScreen onCreated={vi.fn()} />));

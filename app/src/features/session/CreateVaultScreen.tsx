@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 
 import { PasswordInput } from "@/components/PasswordInput";
+import { PasswordStrengthMeter } from "@/components/PasswordStrengthMeter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -62,6 +63,7 @@ export function CreateVaultScreen({ onCreated }: { onCreated: () => void }) {
               onChange={(event) => setPassword(event.target.value)}
               disabled={busy}
             />
+            <PasswordStrengthMeter password={password} />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="confirm-password">Repeat device password</Label>
