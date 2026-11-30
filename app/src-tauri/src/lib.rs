@@ -4,6 +4,7 @@ pub mod ipc;
 #[cfg(any(target_os = "android", test))]
 mod keystore;
 pub mod platform;
+mod sync_dialog;
 #[cfg(any(windows, test))]
 mod text_menu;
 
@@ -109,6 +110,16 @@ pub fn run() {
             commands::import_preview,
             commands::import_apply,
             commands::import_discard,
+            commands::sync_status,
+            commands::choose_sync_file,
+            commands::sync_begin_turn_on,
+            commands::sync_finish_turn_on,
+            commands::sync_preview_join,
+            commands::sync_finish_join,
+            commands::sync_cancel,
+            commands::sync_now,
+            commands::sync_reveal_secret,
+            commands::sync_turn_off,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

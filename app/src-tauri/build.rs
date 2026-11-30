@@ -37,6 +37,16 @@ const COMMANDS: &[&str] = &[
     "import_preview",
     "import_apply",
     "import_discard",
+    "sync_status",
+    "choose_sync_file",
+    "sync_begin_turn_on",
+    "sync_finish_turn_on",
+    "sync_preview_join",
+    "sync_finish_join",
+    "sync_cancel",
+    "sync_now",
+    "sync_reveal_secret",
+    "sync_turn_off",
 ];
 
 fn main() {

@@ -1,7 +1,10 @@
-use mfa_core::vault::{EntryError, SessionError, VaultError};
+use mfa_core::vault::{
+    EntryError, SessionError, SyncError, SyncFileError, SyncSecretError, VaultError,
+};
 use mfa_formats::archive::ArchiveError;
 use mfa_formats::otpauth::OtpauthError;
 use mfa_formats::qr::QrImageError;
+use mfa_sync::{ProviderError, RoundError};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -25,6 +28,20 @@ pub enum IpcErrorCode {
     /// The device dropped the biometric key (a new fingerprint, say); it is switched off.
     BiometricInvalidated,
     NotFound,
+    SyncNotSetUp,
+    /// The place for a new sync file is taken.
+    SyncFileExists,
+    SyncFileMissing,
+    /// Not a sync file, or one that is damaged.
+    SyncFileDamaged,
+    SyncFileNewer,
+    /// The sync file has another master key: this device has to join again.
+    SyncOtherKey,
+    /// Wrong sync password or sync secret, or a damaged header.
+    SyncCannotOpen,
+    /// The file kept changing during the round.
+    SyncBusy,
+    SyncUnavailable,
     InvalidInput,
     Unsupported,
     StorageFailed,
@@ -68,6 +85,61 @@ impl From<SessionError> for IpcError {
             SessionError::Vault(_) => Self::new(IpcErrorCode::CorruptVault),
             SessionError::Storage(_) => Self::new(IpcErrorCode::StorageFailed),
         }
+    }
+}
+
+impl From<SyncError> for IpcError {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::NotEnabled => Self::new(IpcErrorCode::SyncNotSetUp),
+            SyncError::PasswordTooWeak => Self::new(IpcErrorCode::WeakPassword),
+            SyncError::File(error) => Self::from(error),
+            SyncError::Session(error) => Self::from(error),
+            other => Self::invalid_input(other.to_string()),
+        }
+    }
+}
+
+impl From<SyncFileError> for IpcError {
+    fn from(error: SyncFileError) -> Self {
+        Self::new(match error {
+            SyncFileError::UnwrapFailed => IpcErrorCode::SyncCannotOpen,
+            SyncFileError::OtherMasterKey => IpcErrorCode::SyncOtherKey,
+            SyncFileError::Unsupported => IpcErrorCode::SyncFileNewer,
+            SyncFileError::NotASyncFile | SyncFileError::InvalidHeader | SyncFileError::Damaged => {
+                IpcErrorCode::SyncFileDamaged
+            }
+            SyncFileError::Vault(_) => IpcErrorCode::SyncFileDamaged,
+        })
+    }
+}
+
+impl From<ProviderError> for IpcError {
+    /// The provider's own words may name paths or addresses, so they are not passed on.
+    fn from(error: ProviderError) -> Self {
+        Self::new(match error {
+            ProviderError::Conflict => IpcErrorCode::SyncBusy,
+            ProviderError::TooLarge => IpcErrorCode::SyncFileDamaged,
+            ProviderError::Unavailable(_) => IpcErrorCode::SyncUnavailable,
+        })
+    }
+}
+
+impl From<RoundError> for IpcError {
+    fn from(error: RoundError) -> Self {
+        match error {
+            RoundError::Missing => Self::new(IpcErrorCode::SyncFileMissing),
+            RoundError::KeepsChanging => Self::new(IpcErrorCode::SyncBusy),
+            RoundError::Provider(error) => Self::from(error),
+            RoundError::Sync(error) => Self::from(error),
+        }
+    }
+}
+
+impl From<SyncSecretError> for IpcError {
+    /// Fixed sentences that never repeat what was typed.
+    fn from(error: SyncSecretError) -> Self {
+        Self::invalid_input(error.to_string())
     }
 }
 

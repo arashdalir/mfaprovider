@@ -21,6 +21,11 @@ import type { NewEntryRequest } from "./generated/NewEntryRequest";
 import type { OtpTypeView } from "./generated/OtpTypeView";
 import type { PasswordStrengthView } from "./generated/PasswordStrengthView";
 import type { RevealedSecret } from "./generated/RevealedSecret";
+import type { RevealedSyncSecret } from "./generated/RevealedSyncSecret";
+import type { SyncFilePurpose } from "./generated/SyncFilePurpose";
+import type { SyncJoinPreview } from "./generated/SyncJoinPreview";
+import type { SyncRoundView } from "./generated/SyncRoundView";
+import type { SyncStatusView } from "./generated/SyncStatusView";
 import type { VaultStatus } from "./generated/VaultStatus";
 
 export type {
@@ -84,6 +89,21 @@ export const ipc = {
   reportForegrounded: () => call<void>("report_foregrounded"),
   /** Call as the user opens a file picker, so that on a phone the trip does not lock. */
   expectFilePicker: () => call<void>("expect_file_picker"),
+  syncStatus: () => call<SyncStatusView>("sync_status"),
+  /** Opens the app's own file dialog; resolves to the picked path for display, or null. */
+  chooseSyncFile: (purpose: SyncFilePurpose) =>
+    call<string | null>("choose_sync_file", { purpose }),
+  syncBeginTurnOn: (syncPassword: string) =>
+    call<RevealedSyncSecret>("sync_begin_turn_on", { syncPassword }),
+  syncFinishTurnOn: () => call<void>("sync_finish_turn_on"),
+  syncPreviewJoin: (secret: string, syncPassword: string) =>
+    call<SyncJoinPreview>("sync_preview_join", { secret, syncPassword }),
+  syncFinishJoin: () => call<void>("sync_finish_join"),
+  syncCancel: () => call<void>("sync_cancel"),
+  syncNow: () => call<SyncRoundView>("sync_now"),
+  syncRevealSecret: (devicePassword: string) =>
+    call<RevealedSyncSecret>("sync_reveal_secret", { devicePassword }),
+  syncTurnOff: (devicePassword: string) => call<void>("sync_turn_off", { devicePassword }),
   recordActivity: () => call<void>("record_activity"),
   setIdleLock: (seconds: number | null) => call<void>("set_idle_lock", { seconds }),
   listEntries: () => call<EntryView[]>("list_entries"),

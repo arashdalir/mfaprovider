@@ -120,7 +120,22 @@ A share *link* to a password-protected folder is a web page, not something an ap
   can leave a half-written file at the new place, which a retry refuses: the user has to remove
   it.
 - 2026-11-30: ADR-0026 proposed (the file dialog, for 4b).
+- 2026-11-30: 4b and 4c started. Commands: status, choose the file, turn on (begin: show the
+  secret; finish: create the file, then commit), join (preview, finish), sync now, show the
+  secret, turn off. Anything pending is dropped when the vault locks.
+- 2026-11-30: **4b and 4c done**: `sync_dialog.rs` (library: `rfd` 0.18, MIT, called from Rust,
+  so no plugin and no screen permission; it needs Rust 1.92, the app's minimum was raised),
+  `ipc/sync_service.rs`, ten commands, client and error messages. A second designated
+  secret crossing was added to the `no_secrets` test: `RevealedSyncSecret.sync_secret_text`.
+  Checked locally: shell 169, UI 261, typecheck, clippy, fmt, `cargo deny` (core and app). The
+  sync tests were written first but first ran once the code existed. **No dialog or sync command
+  has been run in the real app.** No screens yet. Not built for Android (the dialog returns
+  nothing there).
+  Open: the service stays held while the sync file is read and written; a cloud folder that has
+  to download the file first would stall locking and codes. Look at this with the automatic
+  rounds (4e).
 
 ## Next step
-1. 4b and 4c (ADR-0026 accepted by the user, 2026-11-30).
+1. 4d: sync screens (status, turn on with the recovery sheet, join, sync now, turn off), using
+   `PasswordStrengthMeter`; then try the dialog in the real app. Keep `docs/sync.md` true.
 2. Parked: password managers (the review of ADR-0021 is still open).

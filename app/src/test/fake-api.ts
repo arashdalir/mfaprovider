@@ -44,6 +44,21 @@ export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
     importPreview: vi.fn().mockResolvedValue({ items: [], skipped: [] }),
     importApply: vi.fn().mockResolvedValue({ added: 0, replaced: 0, skipped: 0 }),
     importDiscard: resolved(),
+    syncStatus: vi.fn().mockResolvedValue({ enabled: false, location: null }),
+    chooseSyncFile: vi.fn().mockResolvedValue(null),
+    syncBeginTurnOn: vi.fn().mockResolvedValue({ sync_secret_text: "", qr_svg: null }),
+    syncFinishTurnOn: resolved(),
+    syncPreviewJoin: vi.fn().mockResolvedValue({ added: 0, duplicates: 0, removed: 0 }),
+    syncFinishJoin: resolved(),
+    syncCancel: resolved(),
+    syncNow: vi.fn().mockResolvedValue({
+      wrote: false,
+      local_changed: false,
+      older_than_seen: false,
+      old_password_returned: false,
+    }),
+    syncRevealSecret: vi.fn().mockResolvedValue({ sync_secret_text: "", qr_svg: null }),
+    syncTurnOff: resolved(),
     ...overrides,
   };
 }

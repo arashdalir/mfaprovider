@@ -37,6 +37,16 @@
     "allow-list-import-formats",
     "allow-import-preview",
     "allow-import-apply",
-    "allow-import-discard"
+    "allow-import-discard",
+    "allow-sync-status",
+    "allow-choose-sync-file",
+    "allow-sync-begin-turn-on",
+    "allow-sync-finish-turn-on",
+    "allow-sync-preview-join",
+    "allow-sync-finish-join",
+    "allow-sync-cancel",
+    "allow-sync-now",
+    "allow-sync-reveal-secret",
+    "allow-sync-turn-off"
   ]
 }

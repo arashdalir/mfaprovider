@@ -65,13 +65,17 @@ fn the_encoding_check_would_catch_a_leak() {
     }
 }
 
-/// Types allowed to hold a seed, and the only field name they may hold it in.
-const SEED_TYPES: [&str; 3] = ["NewEntryRequest", "EntryChangesRequest", "RevealedSecret"];
-const SEED_FIELD: &str = "secret_base32";
+/// The only places a seed or the sync secret may be: these fields of these types.
+const SECRET_FIELDS: [(&str, &str); 4] = [
+    ("NewEntryRequest", "secret_base32"),
+    ("EntryChangesRequest", "secret_base32"),
+    ("RevealedSecret", "secret_base32"),
+    ("RevealedSyncSecret", "sync_secret_text"),
+];
 const FORBIDDEN: [&str; 4] = ["secret", "seed", "vec<u8>", "[u8"];
 
-/// Source-level tripwire: a seed-like field may only appear as `secret_base32` inside the
-/// allowed types. Any other DTO field that smells like a secret fails this test.
+/// Source-level tripwire: a DTO field that smells like a secret fails this test unless it is
+/// one of those listed above.
 #[test]
 fn only_the_designated_types_have_a_seed_field() {
     let source = include_str!("dto.rs");
@@ -87,8 +91,9 @@ fn only_the_designated_types_have_a_seed_field() {
         } else if let Some(name) = current {
             let lowered = code.to_lowercase();
             if FORBIDDEN.iter().any(|word| lowered.contains(word)) {
-                let allowed =
-                    SEED_TYPES.contains(&name) && code.starts_with(&format!("pub {SEED_FIELD}:"));
+                let allowed = SECRET_FIELDS.iter().any(|(allowed_type, field)| {
+                    *allowed_type == name && code.starts_with(&format!("pub {field}:"))
+                });
                 assert!(
                     allowed,
                     "`{name}` has a field that looks like a secret: {code}"
@@ -103,7 +108,8 @@ fn only_the_designated_types_have_a_seed_field() {
         }
     }
     assert_eq!(
-        seen_in_allowed, 3,
-        "the scan must see the three designated fields"
+        seen_in_allowed,
+        SECRET_FIELDS.len(),
+        "the scan must see every designated field"
     );
 }

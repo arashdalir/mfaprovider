@@ -10,9 +10,13 @@ use std::collections::BTreeMap;
 use mfa_core::otp::{OtpRegistry, ParamKind, ParamSpec, Params};
 use mfa_core::password_strength::PasswordStrength;
 use mfa_core::secret::Secret;
-use mfa_core::vault::{CodeOutcome, Entry, EntryChanges, EntryCode, EntryId, NewEntry, VaultData};
+use mfa_core::vault::{
+    CodeOutcome, Entry, EntryChanges, EntryCode, EntryId, JoinPreview, NewEntry, SyncSecret,
+    VaultData,
+};
 use mfa_formats::otpauth::to_otpauth;
 use mfa_formats::qr_encode::qr_svg;
+use mfa_sync::RoundOutcome;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -38,6 +42,86 @@ impl From<PasswordStrength> for PasswordStrengthView {
         Self {
             score: strength.score,
             warning: strength.warning,
+        }
+    }
+}
+
+/// What the user is picking a sync file for.
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SyncFilePurpose {
+    /// A new file, to turn sync on.
+    Create,
+    /// An existing one, to join.
+    Open,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SyncStatusView {
+    pub enabled: bool,
+    /// Where the sync file is, for display.
+    pub location: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SyncJoinPreview {
+    pub added: u32,
+    pub duplicates: u32,
+    pub removed: u32,
+}
+
+impl From<JoinPreview> for SyncJoinPreview {
+    fn from(preview: JoinPreview) -> Self {
+        let count = |number: usize| u32::try_from(number).unwrap_or(u32::MAX);
+        Self {
+            added: count(preview.added),
+            duplicates: count(preview.duplicates),
+            removed: count(preview.removed),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+// Four independent facts about one round, as in `RoundOutcome`.
+#[allow(clippy::struct_excessive_bools)]
+pub struct SyncRoundView {
+    pub wrote: bool,
+    pub local_changed: bool,
+    /// A read gave a file older than one this device has seen.
+    pub older_than_seen: bool,
+    /// A sync password this device replaced opens the file again.
+    pub old_password_returned: bool,
+}
+
+impl From<RoundOutcome> for SyncRoundView {
+    fn from(outcome: RoundOutcome) -> Self {
+        Self {
+            wrote: outcome.wrote,
+            local_changed: outcome.local_changed,
+            older_than_seen: outcome.older_than_seen,
+            old_password_returned: outcome.old_password_returned,
+        }
+    }
+}
+
+/// What a second device or the recovery sheet needs. With the sync password and the file it
+/// opens the sync file.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct RevealedSyncSecret {
+    pub sync_secret_text: String,
+    pub qr_svg: Option<String>,
+}
+
+impl RevealedSyncSecret {
+    pub fn of(secret: &SyncSecret) -> Self {
+        Self {
+            sync_secret_text: secret.to_text().to_string(),
+            qr_svg: qr_svg(&secret.to_qr_payload()).ok(),
         }
     }
 }

@@ -11,3 +11,6 @@ mod picker_excuse;
 #[cfg(test)]
 mod registration;
 pub mod service;
+pub mod sync_service;
+#[cfg(test)]
+mod sync_service_tests;

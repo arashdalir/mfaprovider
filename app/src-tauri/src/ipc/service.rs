@@ -1,5 +1,6 @@
 //! What each IPC command does, independent of Tauri so it can be tested directly.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine;
@@ -27,6 +28,7 @@ use super::dto::{
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::picker_excuse::{Now, PickerExcuse};
+use super::sync_service::PendingSync;
 
 pub struct VaultService<S: Storage, C: Clock, R: Rng> {
     pub(super) session: VaultSession<S, C, R>,
@@ -38,6 +40,9 @@ pub struct VaultService<S: Storage, C: Clock, R: Rng> {
     drafts: Vec<NewEntry>,
     /// A file read for import, awaiting the user's choices. Dropped when the vault locks.
     pending_import: Option<PendingImport>,
+    /// Sync being set up, and the file chosen for it. Dropped when the vault locks.
+    pub(super) pending_sync: Option<PendingSync>,
+    pub(super) chosen_sync_file: Option<PathBuf>,
     picker_excuse: PickerExcuse,
 }
 
@@ -55,6 +60,8 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
             registry: OtpRegistry::with_builtins(),
             drafts: Vec::new(),
             pending_import: None,
+            pending_sync: None,
+            chosen_sync_file: None,
             picker_excuse: PickerExcuse::default(),
         }
     }
@@ -103,8 +110,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
 
     pub fn lock(&mut self) {
         self.session.lock();
-        self.drafts.clear();
-        self.pending_import = None;
+        self.drop_pending();
     }
 
     pub fn notify(&mut self, event: SystemEvent) {
@@ -113,7 +119,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
             return;
         }
         self.session.notify(event);
-        self.drop_drafts_if_locked();
+        self.drop_pending_if_locked();
     }
 
     /// The user is about to leave for the system's file picker (ADR-0017).
@@ -147,18 +153,24 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     pub fn tick(&mut self) {
         self.lock_if_picker_overstayed();
         self.session.tick();
-        self.drop_drafts_if_locked();
+        self.drop_pending_if_locked();
     }
 
-    fn drop_drafts_if_locked(&mut self) {
+    fn drop_pending_if_locked(&mut self) {
         if !self.session.is_unlocked() {
-            self.drafts.clear();
-            self.pending_import = None;
+            self.drop_pending();
         }
     }
 
-    fn require_unlocked(&mut self) -> Result<(), IpcError> {
-        self.drop_drafts_if_locked();
+    fn drop_pending(&mut self) {
+        self.drafts.clear();
+        self.pending_import = None;
+        self.pending_sync = None;
+        self.chosen_sync_file = None;
+    }
+
+    pub(super) fn require_unlocked(&mut self) -> Result<(), IpcError> {
+        self.drop_pending_if_locked();
         if self.session.is_unlocked() {
             Ok(())
         } else {
@@ -590,7 +602,7 @@ fn decode_base64_within(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod test_support {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -598,20 +610,13 @@ mod tests {
 
     use super::*;
 
-    impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
-        fn preview_text(&mut self, format: &str, text: &str) -> Result<ImportPreview, IpcError> {
-            self.import_preview(format, text.as_bytes(), "")
-        }
-    }
-    use crate::ipc::dto::CodeState;
-
-    const PASSWORD: &str = "correct horse battery staple";
+    pub const PASSWORD: &str = "correct horse battery staple";
 
     #[derive(Clone)]
-    struct TestClock(Rc<Cell<u64>>);
+    pub struct TestClock(pub Rc<Cell<u64>>);
 
     impl TestClock {
-        fn advance_secs(&self, seconds: u64) {
+        pub fn advance_secs(&self, seconds: u64) {
             self.0.set(self.0.get() + seconds * 1000);
         }
     }
@@ -628,7 +633,7 @@ mod tests {
 
     /// Deterministic pseudo-random bytes that do not repeat within a test (a plain counter
     /// wraps after 256 bytes, which made generated entry ids collide).
-    struct CountingRng(u64);
+    pub struct CountingRng(pub u64);
 
     impl Rng for CountingRng {
         fn fill_bytes(&mut self, destination: &mut [u8]) {
@@ -642,21 +647,21 @@ mod tests {
         }
     }
 
-    type TestService = VaultService<MemoryStorage, TestClock, CountingRng>;
+    pub type TestService = VaultService<MemoryStorage, TestClock, CountingRng>;
 
-    fn service() -> (TestService, MemoryStorage, TestClock) {
+    pub fn service() -> (TestService, MemoryStorage, TestClock) {
         let (storage, clock) = (MemoryStorage::new(), TestClock(Rc::new(Cell::new(0))));
         let service = VaultService::new(storage.clone(), clock.clone(), CountingRng(1));
         (service, storage, clock)
     }
 
-    fn unlocked() -> (TestService, MemoryStorage, TestClock) {
+    pub fn unlocked() -> (TestService, MemoryStorage, TestClock) {
         let (mut service, storage, clock) = service();
         service.create_vault(PASSWORD, KdfParams::MINIMUM).unwrap();
         (service, storage, clock)
     }
 
-    fn totp_request(account: &str) -> NewEntryRequest {
+    pub fn totp_request(account: &str) -> NewEntryRequest {
         NewEntryRequest {
             otp_type: "totp".into(),
             issuer: "Example".into(),
@@ -668,6 +673,24 @@ mod tests {
             notes: String::new(),
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use mfa_core::vault::MemoryStorage;
+
+    use super::test_support::*;
+    use super::*;
+
+    impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
+        fn preview_text(&mut self, format: &str, text: &str) -> Result<ImportPreview, IpcError> {
+            self.import_preview(format, text.as_bytes(), "")
+        }
+    }
+    use crate::ipc::dto::CodeState;
 
     fn no_changes() -> EntryChangesRequest {
         EntryChangesRequest {

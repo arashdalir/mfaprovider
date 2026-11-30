@@ -3,7 +3,7 @@ name = "app"
 description = "Tauri shell: thin IPC commands and platform plugins around mfa-core."
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 license = "AGPL-3.0-or-later"
 publish = false
 
@@ -19,12 +19,17 @@ tauri = { version = "2.12.5", features = [] }
 mfa-core = { path = "../../core/mfa-core", version = "0.0.0" }
 mfa-formats = { path = "../../core/mfa-formats", version = "0.0.0" }
 mfa-storage = { path = "../../core/mfa-storage", version = "0.0.0" }
+mfa-sync = { path = "../../core/mfa-sync", version = "0.0.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ts-rs = { version = "12", default-features = false, features = ["serde-compat"] }
 getrandom = "0.4.3"
 base64 = "0.23.1"
 zeroize = "1.9.2"
+
+# The sync file is chosen in a dialog the Rust side owns (ADR-0026).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+rfd = "0.18"
 
 # Reaches the one WebView2 setting Tauri does not offer. Same versions as Tauri uses.
 [target.'cfg(windows)'.dependencies]
@@ -33,6 +38,7 @@ windows-core = "0.62"
 
 [dev-dependencies]
 png = "0.18.1"
+tempfile = "3.27.0"
 qrcode = { version = "0.15.0", default-features = false }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
 

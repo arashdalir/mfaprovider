@@ -14,11 +14,13 @@ use super::device_settings::FileSettings;
 use super::dto::{
     BiometricStatus, DraftEditsRequest, DraftView, DuplicateView, EntryChangesRequest, EntryView,
     ImportChoice, ImportFormatView, ImportPreview, ImportResult, NewEntryRequest, OtpTypeView,
-    PasswordStrengthView, RevealedSecret, VaultStatus,
+    PasswordStrengthView, RevealedSecret, RevealedSyncSecret, SyncFilePurpose, SyncJoinPreview,
+    SyncRoundView, SyncStatusView, VaultStatus,
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::service::{VaultService, decode_base64_file};
 use crate::platform::{OsRng, SystemClock, tuned_kdf_params};
+use crate::sync_dialog;
 
 pub type Service = VaultService<FileStorage, SystemClock, OsRng>;
 
@@ -288,4 +290,85 @@ pub async fn import_apply(
 pub async fn import_discard(state: State<'_, AppState>) -> Result<(), IpcError> {
     state.service().import_discard();
     Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_status(state: State<'_, AppState>) -> Result<SyncStatusView, IpcError> {
+    state.service().sync_status()
+}
+
+/// Opens the file dialog and keeps what was picked; the returned path is only for display.
+#[tauri::command]
+pub async fn choose_sync_file(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    purpose: SyncFilePurpose,
+) -> Result<Option<String>, IpcError> {
+    state.service().require_unlocked()?;
+    // The service is not held while the dialog is open: locking must stay possible.
+    let Some(file) = sync_dialog::pick(&window, purpose).await else {
+        return Ok(None);
+    };
+    let shown = file.display().to_string();
+    state.service().sync_file_chosen(file)?;
+    Ok(Some(shown))
+}
+
+#[tauri::command]
+pub async fn sync_begin_turn_on(
+    state: State<'_, AppState>,
+    sync_password: String,
+) -> Result<RevealedSyncSecret, IpcError> {
+    let sync_password = Zeroizing::new(sync_password);
+    let kdf = tuned_kdf_params();
+    state.service().sync_begin_turn_on(&sync_password, kdf)
+}
+
+#[tauri::command]
+pub async fn sync_finish_turn_on(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state.service().sync_finish_turn_on()
+}
+
+#[tauri::command]
+pub async fn sync_preview_join(
+    state: State<'_, AppState>,
+    secret: String,
+    sync_password: String,
+) -> Result<SyncJoinPreview, IpcError> {
+    let (secret, sync_password) = (Zeroizing::new(secret), Zeroizing::new(sync_password));
+    state.service().sync_preview_join(&secret, &sync_password)
+}
+
+#[tauri::command]
+pub async fn sync_finish_join(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state.service().sync_finish_join()
+}
+
+#[tauri::command]
+pub async fn sync_cancel(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state.service().sync_cancel();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncRoundView, IpcError> {
+    state.service().sync_now()
+}
+
+#[tauri::command]
+pub async fn sync_reveal_secret(
+    state: State<'_, AppState>,
+    device_password: String,
+) -> Result<RevealedSyncSecret, IpcError> {
+    let device_password = Zeroizing::new(device_password);
+    state.service().sync_reveal_secret(&device_password)
+}
+
+#[tauri::command]
+pub async fn sync_turn_off(
+    state: State<'_, AppState>,
+    device_password: String,
+) -> Result<(), IpcError> {
+    let device_password = Zeroizing::new(device_password);
+    state.service().sync_turn_off(&device_password)
 }
