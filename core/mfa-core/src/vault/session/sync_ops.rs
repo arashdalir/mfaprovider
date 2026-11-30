@@ -15,6 +15,7 @@ use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
 use super::{SessionError, VaultSession};
+use crate::password_strength::password_strength;
 use crate::vault::clock::Clock;
 use crate::vault::kdf::KdfParams;
 use crate::vault::merge::merge;
@@ -40,6 +41,8 @@ pub enum SyncError {
     NothingToRepair,
     #[error("a sync password needs at least {MIN_SYNC_PASSWORD_CHARS} characters")]
     PasswordTooShort,
+    #[error("the sync password is too easy to guess")]
+    PasswordTooWeak,
     #[error("a new master key needs a new place for the sync file")]
     SameLocation,
     #[error("the sync file's revision number cannot grow any further")]
@@ -139,7 +142,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// Builds the first sync file, to turn sync on.
     ///
     /// # Errors
-    /// [`SyncError::PasswordTooShort`], [`SyncError::AlreadyEnabled`], locked, or a failure
+    /// [`SyncError::PasswordTooShort`], [`SyncError::PasswordTooWeak`], [`SyncError::AlreadyEnabled`], locked, or a failure
     /// to derive a key or encrypt.
     pub fn prepare_new_sync(
         &mut self,
@@ -158,7 +161,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// other device has to join again.
     ///
     /// # Errors
-    /// A wrong device password, [`SyncError::PasswordTooShort`],
+    /// A wrong device password, [`SyncError::PasswordTooShort`], [`SyncError::PasswordTooWeak`],
     /// [`SyncError::NotEnabled`], [`SyncError::SameLocation`], locked, or a failure to
     /// derive a key or encrypt.
     pub fn prepare_new_master_key(
@@ -302,7 +305,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// with a new password, and is returned even if nothing else changed.
     ///
     /// # Errors
-    /// A wrong device password, [`SyncError::PasswordTooShort`], or as
+    /// A wrong device password, [`SyncError::PasswordTooShort`], [`SyncError::PasswordTooWeak`], or as
     /// [`VaultSession::sync`].
     pub fn change_sync_password(
         &mut self,
@@ -332,7 +335,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// simply becomes the sync password.
     ///
     /// # Errors
-    /// A wrong device password, [`SyncError::PasswordTooShort`], [`SyncError::NotEnabled`],
+    /// A wrong device password, [`SyncError::PasswordTooShort`], [`SyncError::PasswordTooWeak`], [`SyncError::NotEnabled`],
     /// [`SyncError::NothingToRepair`] if `found` opens, [`SyncFileError::OtherMasterKey`] or
     /// [`SyncFileError::Unsupported`] if it is a sync file this device must leave alone,
     /// locked, or a failure to derive a key or encrypt.
@@ -527,6 +530,9 @@ fn check_sync_password(password: &str) -> Result<(), SyncError> {
     let normalised: Zeroizing<String> = Zeroizing::new(password.nfkc().collect());
     if normalised.chars().count() < MIN_SYNC_PASSWORD_CHARS {
         return Err(SyncError::PasswordTooShort);
+    }
+    if !password_strength(&normalised).is_acceptable() {
+        return Err(SyncError::PasswordTooWeak);
     }
     Ok(())
 }

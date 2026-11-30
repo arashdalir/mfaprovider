@@ -13,6 +13,8 @@ pub enum IpcErrorCode {
     NoVault,
     AlreadyExists,
     WrongPassword,
+    /// A password being chosen is rated below "Fair".
+    WeakPassword,
     PasswordRequired,
     /// Biometrics has gone too long without the device password; type it.
     PasswordDue,
@@ -60,6 +62,7 @@ impl From<SessionError> for IpcError {
             SessionError::Locked => Self::new(IpcErrorCode::Locked),
             SessionError::NoVault => Self::new(IpcErrorCode::NoVault),
             SessionError::AlreadyExists => Self::new(IpcErrorCode::AlreadyExists),
+            SessionError::WeakPassword => Self::new(IpcErrorCode::WeakPassword),
             SessionError::Entry(error) => Self::from(error),
             SessionError::Vault(VaultError::UnwrapFailed) => Self::new(IpcErrorCode::WrongPassword),
             SessionError::Vault(_) => Self::new(IpcErrorCode::CorruptVault),
@@ -115,6 +118,10 @@ mod tests {
     fn session_errors_map_to_stable_codes() {
         assert_eq!(code_of(SessionError::Locked), IpcErrorCode::Locked);
         assert_eq!(code_of(SessionError::NoVault), IpcErrorCode::NoVault);
+        assert_eq!(
+            code_of(SessionError::WeakPassword),
+            IpcErrorCode::WeakPassword
+        );
         assert_eq!(
             code_of(SessionError::AlreadyExists),
             IpcErrorCode::AlreadyExists

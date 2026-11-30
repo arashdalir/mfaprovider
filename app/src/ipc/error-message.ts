@@ -5,6 +5,7 @@ const MESSAGES: Record<IpcErrorCode, string> = {
   no_vault: "There is no vault yet.",
   already_exists: "A vault already exists.",
   wrong_password: "Wrong password.",
+  weak_password: "This password is too easy to guess. It must be rated at least Fair.",
   password_required: "This file needs a password.",
   password_due: "Please type your password this time.",
   biometric_unavailable: "Fingerprint or face unlock is not available on this device.",

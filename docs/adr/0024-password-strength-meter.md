@@ -1,4 +1,4 @@
-# ADR-0024: A password strength meter that advises and does not block
+# ADR-0024: New passwords are rated, and must be at least "Fair"
 
 - Status: proposed
 - Date: 2026-11-30
@@ -18,17 +18,24 @@ Estimating:
    through a command while the user types.
 
 Effect:
-- a. **Advice only.** The minimum lengths stay as they are (device 8, sync 12).
-- b. Refuse passwords below a score. An estimate that is wrong then locks a user out of their
-  own choice, mostly for languages its word lists do not cover.
+- a. Advice only.
+- b. **Refuse new passwords below "Fair" (score 2).** An estimate that is wrong then takes a
+  choice away, and one that is too kind still lets a weak password through.
+- c. Require "Good" or better. Safer against offline guessing, harder to satisfy.
 
 ## Decision
-Options 3 and a. The core returns a score from 0 to 4 and, where the library has one, its
-warning. Words naming the app count as guessable. The UI shows the score in words as well as a
-bar, only where a new password is set, and never where an existing one is typed.
+Options 3 and b (user, 2026-11-30: no password that is not at least fair). The core returns a
+score from 0 to 4 and, where the library has one, its warning. Words naming the app count as
+guessable. The core refuses a score below 2 wherever a password is chosen: creating a vault,
+changing the device password, and setting a sync password (turning sync on, a new master key,
+changing it, repairing the file). Passwords already in use are never held to this: not when
+unlocking or joining sync. The minimum lengths stay (device 8, in the UI; sync 12, in the core).
+The UI shows the score in words as well as a bar, only where a new password is set.
 
 ## Consequences
-+ Common passwords, words, patterns and dates are rated low.
++ Common passwords, words, patterns and dates are rated low and refused.
+- "Fair" is a low bar (about a million to a hundred million guesses by the library's measure).
+  Whoever copies the vault or sync file can guess offline, slowed only by Argon2id.
 - The library's word lists and warnings are mostly English; other weak passwords may be rated
   too high. Only the first 100 characters are rated.
 - While a new password is typed, more copies of it exist in the app's memory: one per request

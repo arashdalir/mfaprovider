@@ -87,6 +87,16 @@ describe("PasswordStrengthMeter", () => {
     expect(screen.getByText("Strength: Strong")).toBeInTheDocument();
   });
 
+  it.each([
+    [1, true],
+    [2, false],
+  ])("says when score %i is not enough to be chosen: %s", async (score, refused) => {
+    const { type } = setUp(vi.fn().mockResolvedValue(rating(score)));
+    type("something");
+    await screen.findByText(/^Strength:/);
+    expect(screen.queryByText(/at least Fair is needed/) !== null).toBe(refused);
+  });
+
   it("disappears when the box is emptied", async () => {
     const { type } = setUp(vi.fn().mockResolvedValue(rating(1)));
     type("abc");

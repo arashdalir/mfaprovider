@@ -8,9 +8,11 @@ import type { PasswordStrengthView } from "@/ipc/generated/PasswordStrengthView"
 const TYPING_PAUSE_MS = 150;
 
 const WORDS = ["Very weak", "Weak", "Fair", "Good", "Strong"];
+/** The core refuses less (ADR-0024); this only says so early. */
+const NEEDED_SCORE = 2;
 const GOOD_SCORE = 3;
 
-/** How hard a password being chosen is to guess. It advises and refuses nothing (ADR-0024). */
+/** How hard a password being chosen is to guess (ADR-0024). */
 export function PasswordStrengthMeter({ password }: { password: string }) {
   const rating = useRating(password);
 
@@ -22,7 +24,7 @@ export function PasswordStrengthMeter({ password }: { password: string }) {
 }
 
 function Rating({ rating: { score, warning } }: { rating: PasswordStrengthView }) {
-  const good = score >= GOOD_SCORE;
+  const enough = score >= NEEDED_SCORE;
   return (
     <>
       <div className="flex gap-1" aria-hidden>
@@ -31,14 +33,15 @@ function Rating({ rating: { score, warning } }: { rating: PasswordStrengthView }
             key={word}
             className={cn(
               "h-1.5 flex-1 rounded-full bg-muted",
-              step < Math.max(score, 1) && (good ? "bg-primary" : "bg-destructive"),
+              step < Math.max(score, 1) && (enough ? "bg-primary" : "bg-destructive"),
             )}
           />
         ))}
       </div>
       <p>Strength: {WORDS[score]}</p>
+      {!enough && <p className="text-destructive">Not enough: at least Fair is needed.</p>}
       {warning && <p className="text-muted-foreground">{warning}</p>}
-      {!good && (
+      {score < GOOD_SCORE && (
         <p className="text-muted-foreground">
           Several unrelated words are strong and easier to remember than symbols.
         </p>

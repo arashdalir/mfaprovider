@@ -26,7 +26,7 @@ Each device keeps its own complete vault, so your codes work offline and survive
 | Name | What it is | Who knows it | What it opens |
 |---|---|---|---|
 | **Device password** | You choose it, one per device (they may differ) | You | The vault on that device |
-| **Sync password** | You choose it, at least 12 characters | You | With the sync secret: the sync file, when a device joins |
+| **Sync password** | You choose it, at least 12 characters and rated at least "Fair" | You | With the sync secret: the sync file, when a device joins |
 | **Sync secret** | Random, made by the app | Your joined devices and your recovery sheet | With the sync password: the sync file, when a device joins |
 | **Master key** | Random, made by the app; you never see it | Your joined devices | The contents of the sync file |
 | **Vault key** | Random, one per device; you never see it | That device | That device's vault |
@@ -53,7 +53,7 @@ flowchart TD
 
 ### Turn it on (first device)
 1. Choose where the sync file goes.
-2. Choose a sync password. A long passphrase that you use nowhere else is best.
+2. Choose a sync password. A long passphrase that you use nowhere else is best. One rated below "Fair" is refused ([ADR-0024](adr/0024-password-strength-meter.md), proposed); aim for "Strong", because whoever gets the file and the secret can keep guessing.
 3. Save the **recovery sheet** (see below).
 
 ### Add another device
@@ -69,7 +69,7 @@ The new device keeps its own password and fingerprint unlock. Accounts that are 
 It holds the sync secret, as text and as a QR code. It holds **no password**. Keep it offline, away from the sync password, like a spare key. **If you lose all your joined devices and the sheet, nobody can open the sync file**, not even with the right password.
 
 ### Changes that ask for the device password
-Showing the sync secret, changing the sync password, creating a new master key, repairing the sync file and turning sync off ask for your **device password** again ([ADR-0020](adr/0020-device-password-before-changing-sync.md)). A fingerprint does not replace it. A repair is offered only for a missing or damaged file and asks for the sync password twice, because a broken file offers nothing to check it against.
+Showing the sync secret, changing the sync password, creating a new master key, repairing the sync file, moving it and turning sync off ask for your **device password** again ([ADR-0020](adr/0020-device-password-before-changing-sync.md), [ADR-0025](adr/0025-device-password-before-moving-the-sync-file.md)). A fingerprint does not replace it. A repair is offered only for a missing or damaged file and asks for the sync password twice, because a broken file offers nothing to check it against.
 
 ## Password managers
 The app names each secret, so a password manager can keep them apart ([ADR-0021](adr/0021-password-manager-names.md), proposed). The two sync names will apply once the sync screens exist.

@@ -1,4 +1,4 @@
-//! How hard a new password is to guess (ADR-0024). It advises; it never refuses.
+//! How hard a new password is to guess, and the least that may be chosen (ADR-0024).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasswordStrength {
@@ -10,6 +10,18 @@ pub struct PasswordStrength {
 
 /// Words an attacker aiming at this app would try early.
 const APP_WORDS: [&str; 4] = ["mfa", "provider", "mfaprovider", "authenticator"];
+
+/// "Fair".
+pub const MIN_NEW_PASSWORD_SCORE: u8 = 2;
+
+impl PasswordStrength {
+    /// Whether a new password this strong may be chosen. Passwords already in use are never
+    /// held to this.
+    #[must_use]
+    pub fn is_acceptable(&self) -> bool {
+        self.score >= MIN_NEW_PASSWORD_SCORE
+    }
+}
 
 #[must_use]
 pub fn password_strength(password: &str) -> PasswordStrength {
@@ -61,6 +73,17 @@ mod tests {
     fn several_unrelated_words_score_highest() {
         let strength = password_strength("violet-harbor-cactus-ledger-ninety");
         assert_eq!((strength.score, strength.warning), (4, None));
+    }
+
+    #[test]
+    fn fair_is_the_least_that_may_be_chosen() {
+        for score in 0..=4 {
+            let strength = PasswordStrength {
+                score,
+                warning: None,
+            };
+            assert_eq!(strength.is_acceptable(), score >= 2, "score {score}");
+        }
     }
 
     #[test]

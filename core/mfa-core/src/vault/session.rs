@@ -15,6 +15,7 @@ use super::model::{EntryId, VaultData};
 use super::rng::Rng;
 use super::storage::{Storage, StorageError};
 use crate::otp::OtpRegistry;
+use crate::password_strength::password_strength;
 
 mod sync_ops;
 
@@ -31,6 +32,8 @@ pub enum SessionError {
     NoVault,
     #[error("a vault already exists")]
     AlreadyExists,
+    #[error("the new password is too easy to guess")]
+    WeakPassword,
     #[error(transparent)]
     Entry(#[from] EntryError),
     #[error(transparent)]
@@ -105,12 +108,13 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// Creates the vault and leaves it unlocked. Never overwrites an existing vault.
     ///
     /// # Errors
-    /// [`SessionError::AlreadyExists`] if storage already holds a vault; otherwise key
-    /// derivation, encryption or storage errors. On error the session stays locked.
+    /// [`SessionError::AlreadyExists`] if storage already holds a vault;
+    /// [`SessionError::WeakPassword`]; otherwise key derivation, encryption or storage errors. On error the session stays locked.
     pub fn create(&mut self, password: &str, kdf: KdfParams) -> Result<(), SessionError> {
         if self.vault_exists()? {
             return Err(SessionError::AlreadyExists);
         }
+        check_strength(password)?;
         let data = VaultData::empty(self.clock.unix_ms());
         let (vault, file) = container::create(password, &data, kdf, &mut self.rng)?;
         self.storage.write(&file)?;
@@ -366,8 +370,8 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// only the key slot is replaced.
     ///
     /// # Errors
-    /// [`SessionError::Locked`]; [`VaultError::UnwrapFailed`] if `current` is wrong (nothing
-    /// is written); key derivation or storage errors.
+    /// [`SessionError::Locked`]; [`SessionError::WeakPassword`];
+    /// [`VaultError::UnwrapFailed`] if `current` is wrong (nothing is written); key derivation or storage errors.
     pub fn change_password(
         &mut self,
         current: &str,
@@ -376,6 +380,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     ) -> Result<(), SessionError> {
         self.enforce_idle_timeout();
         let unlocked = self.unlocked.as_mut().ok_or(SessionError::Locked)?;
+        check_strength(new)?;
         let file = self.storage.read()?.ok_or(SessionError::NoVault)?;
         let (mut verified, _discarded) = container::open(current, &file)?;
         let rewrapped = verified.rewrap(&file, new, kdf, &mut self.rng)?;
@@ -402,6 +407,15 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         if u128::from(idle_ms) >= timeout.as_millis() {
             self.unlocked = None;
         }
+    }
+}
+
+/// For passwords being chosen, never for ones already in use.
+fn check_strength(password: &str) -> Result<(), SessionError> {
+    if password_strength(password).is_acceptable() {
+        Ok(())
+    } else {
+        Err(SessionError::WeakPassword)
     }
 }
 
@@ -445,6 +459,29 @@ mod tests {
             data.created_at,
             i64::try_from(FakeClock::START_UNIX_MS).unwrap()
         );
+    }
+
+    #[test]
+    fn a_weak_password_creates_no_vault() {
+        let (storage, clock) = (MemoryStorage::new(), FakeClock::new());
+        let mut session = session_over(&storage, &clock, LockPolicy::default());
+        assert_eq!(
+            session.create("Password1!", kdf()),
+            Err(SessionError::WeakPassword)
+        );
+        assert_eq!(storage.bytes(), None);
+        assert!(!session.is_unlocked());
+    }
+
+    #[test]
+    fn the_password_cannot_be_changed_to_a_weak_one() {
+        let (mut session, storage, _) = created(LockPolicy::default());
+        let before = storage.bytes();
+        assert_eq!(
+            session.change_password(PASSWORD, "Password1!", kdf()),
+            Err(SessionError::WeakPassword)
+        );
+        assert_eq!(storage.bytes(), before);
     }
 
     #[test]

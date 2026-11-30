@@ -212,6 +212,15 @@ fn a_sync_password_needs_twelve_characters() {
 }
 
 #[test]
+fn a_weak_sync_password_is_refused_however_long() {
+    let mut first = device(1, &FakeClock::new());
+    let weak = first
+        .session
+        .prepare_new_sync("passwordpassword", at(HERE), kdf());
+    assert_eq!(weak.unwrap_err(), SyncError::PasswordTooWeak);
+}
+
+#[test]
 fn after_joining_both_devices_hold_both_accounts() {
     let mut pair = pair();
     assert_eq!(pair.first.names(), ["a", "b"]);
