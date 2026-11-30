@@ -21,7 +21,7 @@ export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
     moveEntry: resolved(),
     advanceCounter: resolved(),
     revealSecret: vi.fn().mockResolvedValue({ secret_base32: "", qr_svg: null }),
-    changePassword: resolved(),
+    changePassword: vi.fn().mockResolvedValue({ biometric_turned_off: false }),
     draftFromLink: vi.fn().mockResolvedValue([]),
     draftFromImage: vi.fn().mockResolvedValue([]),
     addDraft: vi.fn().mockResolvedValue("new-id"),

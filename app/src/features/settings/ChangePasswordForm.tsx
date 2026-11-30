@@ -9,21 +9,27 @@ import { devicePasswordName } from "@/features/credentials/credential-names";
 import { newPasswordProblem } from "@/features/session/password-rules";
 import { useApi } from "@/ipc/api-context";
 import { IpcCallError } from "@/ipc/client";
+import type { PasswordChangeView } from "@/ipc/generated/PasswordChangeView";
 import { describeError } from "@/ipc/error-message";
 
+const CHANGED = "Device password changed.";
+const BIOMETRIC_OFF =
+  "Unlock with fingerprint or face is now off. Turn it on again to keep using it.";
+
 /** The settings entry that sets a new device password. */
-export function ChangeDevicePassword() {
+export function ChangeDevicePassword({ onChanged }: { onChanged?: () => void }) {
   const [open, setOpen] = useState(false);
-  const [changed, setChanged] = useState(false);
+  const [outcome, setOutcome] = useState<PasswordChangeView | null>(null);
 
   return (
     <div className="flex flex-col gap-2">
       {open ? (
         <ChangePasswordForm
           onCancel={() => setOpen(false)}
-          onChanged={() => {
+          onChanged={(change) => {
             setOpen(false);
-            setChanged(true);
+            setOutcome(change);
+            onChanged?.();
           }}
         />
       ) : (
@@ -32,7 +38,7 @@ export function ChangeDevicePassword() {
           variant="outline"
           className="self-start"
           onClick={() => {
-            setChanged(false);
+            setOutcome(null);
             setOpen(true);
           }}
         >
@@ -40,8 +46,9 @@ export function ChangeDevicePassword() {
         </Button>
       )}
       <p role="status" className="text-sm">
-        {changed && "Device password changed."}
+        {outcome && CHANGED}
       </p>
+      {outcome?.biometric_turned_off && <p className="text-sm">{BIOMETRIC_OFF}</p>}
     </div>
   );
 }
@@ -51,7 +58,7 @@ function ChangePasswordForm({
   onChanged,
 }: {
   onCancel: () => void;
-  onChanged: () => void;
+  onChanged: (change: PasswordChangeView) => void;
 }) {
   const api = useApi();
   const [current, setCurrent] = useState("");
@@ -69,8 +76,7 @@ function ChangePasswordForm({
     }
     setBusy(true);
     try {
-      await api.changePassword(current, password);
-      onChanged();
+      onChanged(await api.changePassword(current, password));
     } catch (error) {
       if (error instanceof IpcCallError && error.code === "wrong_password") {
         setCurrent("");

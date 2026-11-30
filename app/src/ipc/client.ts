@@ -24,6 +24,7 @@ import type { RevealedSecret } from "./generated/RevealedSecret";
 import type { RevealedSyncSecret } from "./generated/RevealedSyncSecret";
 import type { SyncFilePurpose } from "./generated/SyncFilePurpose";
 import type { SyncJoinPreview } from "./generated/SyncJoinPreview";
+import type { PasswordChangeView } from "./generated/PasswordChangeView";
 import type { SyncRoundView } from "./generated/SyncRoundView";
 import type { SyncStatusView } from "./generated/SyncStatusView";
 import type { VaultStatus } from "./generated/VaultStatus";
@@ -116,7 +117,7 @@ export const ipc = {
   revealSecret: (id: string, password: string) =>
     call<RevealedSecret>("reveal_secret", { id, password }),
   changePassword: (current: string, replacement: string) =>
-    call<void>("change_password", { current, replacement }),
+    call<PasswordChangeView>("change_password", { current, replacement }),
   draftFromLink: (text: string) => call<DraftView[]>("draft_from_link", { text }),
   /** `image` is the file's bytes as base64. */
   draftFromImage: (image: string) => call<DraftView[]>("draft_from_image", { image }),

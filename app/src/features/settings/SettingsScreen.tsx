@@ -206,7 +206,7 @@ export function SettingsScreen({
           )}
         </div>
       )}
-      <ChangeDevicePassword />
+      <ChangeDevicePassword onChanged={() => void refreshBiometrics()} />
       <ThemeSwitch theme={theme} onChange={onThemeChange} />
       {problem && (
         <p role="alert" className="text-sm text-destructive">

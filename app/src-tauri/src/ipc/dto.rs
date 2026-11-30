@@ -108,6 +108,14 @@ impl From<RoundOutcome> for SyncRoundView {
     }
 }
 
+/// What else a device password change did.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct PasswordChangeView {
+    /// Biometric unlock was on. Its wrap held the old vault key, so it is off now (ADR-0027).
+    pub biometric_turned_off: bool,
+}
+
 /// What a second device or the recovery sheet needs. With the sync password and the file it
 /// opens the sync file.
 #[derive(Debug, Serialize, TS)]

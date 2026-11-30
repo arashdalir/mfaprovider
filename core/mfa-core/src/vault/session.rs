@@ -366,8 +366,9 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     }
 
     /// Changes the device password. The current password is checked again, so an unlocked
-    /// but unattended session cannot silently change it. Entries are not re-encrypted:
-    /// only the key slot is replaced.
+    /// but unattended session cannot silently change it. The vault gets a new key and
+    /// everything is encrypted again, so an older copy and its password open nothing written
+    /// from now on (ADR-0027). Wraps of the old key stop working.
     ///
     /// # Errors
     /// [`SessionError::Locked`]; [`SessionError::WeakPassword`];
@@ -382,10 +383,11 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         let unlocked = self.unlocked.as_mut().ok_or(SessionError::Locked)?;
         check_strength(new)?;
         let file = self.storage.read()?.ok_or(SessionError::NoVault)?;
-        let (mut verified, _discarded) = container::open(current, &file)?;
-        let rewrapped = verified.rewrap(&file, new, kdf, &mut self.rng)?;
-        self.storage.write(&rewrapped)?;
-        unlocked.vault = verified;
+        container::open(current, &file)?;
+        let (vault, rekeyed) = container::create(new, &unlocked.data, kdf, &mut self.rng)?;
+        self.storage.write(&rekeyed)?;
+        unlocked.vault = vault;
+        unlocked.dirty = false;
         Ok(())
     }
 
@@ -926,25 +928,39 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_password_replaces_the_slot_but_not_the_entries() {
+    fn changing_the_password_encrypts_every_entry_again_under_a_new_key() {
         let (mut session, storage, clock) = created(LockPolicy::default());
         session.edit(|data| data.entries.push(entry(1))).unwrap();
-        let before = storage.bytes().unwrap();
+        let old_key = session.export_key(PASSWORD).unwrap();
 
         session
             .change_password(PASSWORD, "a brand new password", kdf())
             .unwrap();
-        let after = storage.bytes().unwrap();
-        assert_ne!(after[12..109], before[12..109]);
-        assert_eq!(
-            after[109..],
-            before[109..],
-            "the encrypted body must be copied unchanged"
-        );
 
+        let new_key = session.export_key("a brand new password").unwrap();
+        assert_ne!(*new_key, *old_key);
         let mut restarted = session_over(&storage, &clock, LockPolicy::default());
         assert!(restarted.unlock(PASSWORD).is_err());
+        assert_eq!(
+            restarted.unlock_with_key(&old_key),
+            Err(SessionError::Vault(VaultError::UnwrapFailed))
+        );
         restarted.unlock("a brand new password").unwrap();
+        assert_eq!(entry_count(&mut restarted), 1);
+    }
+
+    #[test]
+    fn a_password_change_saves_a_change_that_could_not_be_saved_before() {
+        let (mut session, storage, clock) = created(LockPolicy::default());
+        storage.set_failing(true);
+        assert!(session.edit(|data| data.entries.push(entry(1))).is_err());
+        storage.set_failing(false);
+
+        session.change_password(PASSWORD, "new one", kdf()).unwrap();
+
+        assert!(!session.is_dirty());
+        let mut restarted = session_over(&storage, &clock, LockPolicy::default());
+        restarted.unlock("new one").unwrap();
         assert_eq!(entry_count(&mut restarted), 1);
     }
 
@@ -980,9 +996,11 @@ mod tests {
         ));
         storage.set_failing(false);
         assert_eq!(storage.bytes(), before);
+        session.edit(|data| data.entries.push(entry(1))).unwrap();
         session.lock();
         let mut restarted = session_over(&storage, &clock, LockPolicy::default());
         restarted.unlock(PASSWORD).unwrap();
+        assert_eq!(entry_count(&mut restarted), 1);
     }
 
     mod key_unlock {
@@ -1042,18 +1060,6 @@ mod tests {
                     .unwrap_err(),
                 SessionError::NoVault
             );
-        }
-
-        #[test]
-        fn the_key_still_unlocks_after_the_password_was_changed() {
-            let (mut session, storage, clock) = created(LockPolicy::default());
-            let key = session.export_key(PASSWORD).unwrap();
-            session
-                .change_password(PASSWORD, "new password", kdf())
-                .unwrap();
-            let mut fresh = session_over(&storage, &clock, LockPolicy::default());
-            fresh.unlock_with_key(&key).unwrap();
-            assert!(fresh.is_unlocked());
         }
 
         #[test]

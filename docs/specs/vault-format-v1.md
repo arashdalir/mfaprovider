@@ -23,9 +23,9 @@ Normative layout for the encrypted vault file (ADR-0011, ADR-0003, ADR-0004). St
 Header = bytes `0..137`. `body_len` must equal the remaining file length exactly; files over 64 MiB are rejected before parsing.
 
 ## Keys
-- **Vault key (VK)**: 32 random bytes, generated once at vault creation, never derived from the password.
+- **Vault key (VK)**: 32 random bytes, generated at vault creation and again at every password change, never derived from the password.
 - **Key-encryption key (KEK)** = Argon2id(`password`, `salt`, memory, iterations, lanes) → 32 bytes. `password` is the UTF-8 bytes of the user's password after Unicode **NFKC** normalisation.
-- **Password slot** = bytes `12..109` (`kdf_memory_kib` … `wrapped_vk`, 97 bytes). Bytes `0..12` (`magic`, `version`, `kdf_id`, `aead_id`) are the fixed prefix. Changing the password replaces only the slot (new salt, new nonce, re-wrapped VK); the body bytes `109..` are untouched.
+- **Password slot** = bytes `12..109` (`kdf_memory_kib` … `wrapped_vk`, 97 bytes). Bytes `0..12` (`magic`, `version`, `kdf_id`, `aead_id`) are the fixed prefix. Changing the password writes the whole file again with a new VK, salt and nonces, so an older VK opens nothing written afterwards (ADR-0027). The layout is the same.
 
 ## Encryption
 - `wrapped_vk` = XChaCha20-Poly1305(KEK, `wrap_nonce`, VK) with **AAD = bytes `0..61`** — authenticates version, algorithm ids, KDF parameters, salt and nonce, so tampering with or downgrading them makes unwrapping fail.

@@ -14,8 +14,8 @@ use super::device_settings::FileSettings;
 use super::dto::{
     BiometricStatus, DraftEditsRequest, DraftView, DuplicateView, EntryChangesRequest, EntryView,
     ImportChoice, ImportFormatView, ImportPreview, ImportResult, NewEntryRequest, OtpTypeView,
-    PasswordStrengthView, RevealedSecret, RevealedSyncSecret, SyncFilePurpose, SyncJoinPreview,
-    SyncRoundView, SyncStatusView, VaultStatus,
+    PasswordChangeView, PasswordStrengthView, RevealedSecret, RevealedSyncSecret, SyncFilePurpose,
+    SyncJoinPreview, SyncRoundView, SyncStatusView, VaultStatus,
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::service::{VaultService, decode_base64_file};
@@ -203,7 +203,7 @@ pub async fn change_password(
     state: State<'_, AppState>,
     current: String,
     replacement: String,
-) -> Result<(), IpcError> {
+) -> Result<PasswordChangeView, IpcError> {
     let kdf = tuned_kdf_params();
     state.service().change_password(&current, &replacement, kdf)
 }

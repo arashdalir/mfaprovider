@@ -13,7 +13,7 @@ const NEW = "New device password";
 const REPEAT = "Repeat new device password";
 
 async function open(overrides: Partial<VaultApi> = {}) {
-  const api = fakeApi({ changePassword: vi.fn().mockResolvedValue(undefined), ...overrides });
+  const api = fakeApi(overrides);
   const user = userEvent.setup();
   render(
     <ApiContext.Provider value={api}>
@@ -45,6 +45,26 @@ describe("ChangeDevicePassword", () => {
     expect(await screen.findByText("Device password changed.")).toBeInTheDocument();
     expect(api.changePassword).toHaveBeenCalledWith("the old password", "the new password");
     expect(screen.queryByLabelText(CURRENT)).not.toBeInTheDocument();
+  });
+
+  it("says when fingerprint unlock was turned off", async () => {
+    const changePassword = vi.fn().mockResolvedValue({ biometric_turned_off: true });
+    const { user } = await open({ changePassword });
+
+    await fill(user, "the old password", "the new password");
+
+    expect(
+      await screen.findByText(/Unlock with fingerprint or face is now off/),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about fingerprints when it was not on", async () => {
+    const { user } = await open();
+
+    await fill(user, "the old password", "the new password");
+
+    await screen.findByText("Device password changed.");
+    expect(screen.queryByText(/fingerprint/)).not.toBeInTheDocument();
   });
 
   it("says that a forgotten password cannot be reset", async () => {

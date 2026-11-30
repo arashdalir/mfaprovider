@@ -1,9 +1,9 @@
-# ADR-0027: Protecting the local vault: a new vault key, and possibly a second secret
+# ADR-0027: Protecting the local vault: a new vault key on every password change
 
-- Status: proposed
+- Status: accepted (2026-11-30; user: "yes, new vault key on password change")
 - Date: 2026-11-30
-- Related tasks: TASK-0027, TASK-0013
-- Would refine: ADR-0011 (a password change rewraps only the slot), ADR-0016 (the biometric wrap
+- Related tasks: TASK-0028, TASK-0027, TASK-0013
+- Replaces parts of: ADR-0011 (a password change rewraps only the slot), ADR-0016 (the biometric wrap
   of the vault key stays valid across a password change)
 
 ## Context
@@ -34,7 +34,11 @@ Against a copied file whose password is guessed or leaked:
   tiresome.
 
 ## Decision
-Proposed: option 1 now. c is worth its own decision after sync, as something the user turns on.
+Option 1: every device password change makes a new vault key and encrypts the body under it.
+Biometric unlock is turned off, because its wrap holds the old key. The file format is unchanged.
+
+Not decided here: a second secret. c is worth its own decision after sync, as something the user
+turns on.
 
 ## Consequences
 + After a password change an old copy and password no longer open newer copies.

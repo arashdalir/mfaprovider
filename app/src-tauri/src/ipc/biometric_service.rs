@@ -106,9 +106,19 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         let _ = self.device.save(&settings);
     }
 
-    fn invalidated(&mut self) -> IpcError {
-        let _ = self.switch_off_biometrics();
+    /// Throws away a wrap that no longer opens the vault, such as one of a key a password
+    /// change replaced (ADR-0027). Returns whether biometric unlock was on.
+    pub(super) fn drop_biometric_wrap(&mut self) -> bool {
+        let was_on = self.device.load().biometric_enabled;
         self.biometrics.remove();
+        // Best effort: if the setting stays on, the next biometric unlock finds no wrap and
+        // switches it off then.
+        let _ = self.switch_off_biometrics();
+        was_on
+    }
+
+    fn invalidated(&mut self) -> IpcError {
+        self.drop_biometric_wrap();
         IpcError::new(IpcErrorCode::BiometricInvalidated)
     }
 

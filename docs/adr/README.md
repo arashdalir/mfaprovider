@@ -11,13 +11,13 @@
 | [0007](0007-otp-type-extensions.md) | OTP types as sandboxed WASM extensions | accepted |
 | [0008](0008-sync.md) | Sync via user-selected cloud file | accepted; its same-password rule is replaced by 0018 |
 | [0009](0009-license.md) | Open-source licence (AGPL-3.0-or-later) | accepted |
-| [0011](0011-vault-file-format-v1.md) | Vault file format v1 (layout, key slot, payload, bounds) | accepted |
+| [0011](0011-vault-file-format-v1.md) | Vault file format v1 (layout, key slot, payload, bounds) | accepted; what a password change rewrites is replaced by 0027 |
 | [0012](0012-ipc-type-generation.md) | Typed IPC: `ts-rs` DTOs + hand-written client (not `tauri-specta`, still rc) | accepted |
 | [0013](0013-qr-image-decoding.md) | QR image decoding: `rqrr` + `png` + `zune-jpeg` with hard input limits | accepted |
 | [0010](0010-self-hosted-server-mode.md) | Self-hosted server mode (web access to codes); supersedes ADR-0006's "no server" non-goal | proposed |
 | [0014](0014-password-protected-zip-import.md) | Password-protected ZIP import: `zip` crate, minimal features, hard limits | accepted |
 | [0015](0015-android-application-id-differs-from-code-namespace.md) | Android application id keeps the underscore; code namespace does not (`applicationId` vs `namespace`) | accepted |
-| [0016](0016-android-biometric-unlock-plugin.md) | Android biometric unlock: own Kotlin plugin, Keystore key bound to the biometric, core unlocks with a key | accepted |
+| [0016](0016-android-biometric-unlock-plugin.md) | Android biometric unlock: own Kotlin plugin, Keystore key bound to the biometric, core unlocks with a key | accepted; biometric unlock surviving a password change is replaced by 0027 |
 | [0017](0017-file-picker-does-not-lock.md) | The trip to a phone's file picker does not lock the vault (one departure, 2 minutes) | accepted |
 | [0018](0018-sync-keys-secrets-and-merge-rules.md) | Sync: separate master key for the sync file, opened by sync password + sync secret; separate device passwords (replaces ADR-0008's same-password rule); merge rules | accepted |
 | [0019](0019-sync-storage-providers.md) | Sync storage providers: one interface with declared guarantees, per-device provider settings, tolerance of old reads | accepted |
@@ -28,4 +28,4 @@
 | [0024](0024-password-strength-meter.md) | New passwords are rated (zxcvbn, in the core) and must be at least "Fair" | proposed |
 | [0025](0025-device-password-before-moving-the-sync-file.md) | The device password before moving the sync file | accepted |
 | [0026](0026-choosing-the-sync-file-on-desktop.md) | Choosing the sync file on desktop: a dialog owned by the Rust side | accepted |
-| [0027](0027-protecting-the-local-vault-after-a-leak.md) | Protecting the local vault: new vault key on password change; second secret later | proposed |
+| [0027](0027-protecting-the-local-vault-after-a-leak.md) | Protecting the local vault: a new vault key on every password change (replaces that part of ADR-0011 and ADR-0016); a second secret is not decided | accepted |

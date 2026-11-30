@@ -72,6 +72,31 @@ describe("SettingsScreen biometrics", () => {
     expect(screen.getByLabelText("Device password")).toHaveValue("");
   });
 
+  it("shows it as off after a password change turned it off", async () => {
+    const biometricStatus = status({ enabled: true });
+    openWith(biometricStatus, {
+      changePassword: vi.fn(async () => {
+        biometricStatus.mockResolvedValue({
+          available: true,
+          enabled: false,
+          password_due: false,
+          reprompt_days: 7,
+        });
+        return { biometric_turned_off: true };
+      }),
+    });
+    const box = await screen.findByLabelText("Unlock with fingerprint or face");
+    await waitFor(() => expect(box).toBeChecked());
+
+    await userEvent.click(screen.getByRole("button", { name: "Change device password…" }));
+    await userEvent.type(screen.getByLabelText("Current device password"), "the old password");
+    await userEvent.type(screen.getByLabelText("New device password"), "the new password");
+    await userEvent.type(screen.getByLabelText("Repeat new device password"), "the new password");
+    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+    await waitFor(() => expect(box).not.toBeChecked());
+  });
+
   it("turns it off and changes the re-prompt period", async () => {
     const api = openWith(status({ enabled: true }));
     await userEvent.selectOptions(await screen.findByLabelText("Ask for the password again after"), "30");

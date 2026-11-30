@@ -59,28 +59,6 @@ impl OpenedVault {
         let body = seal_body(&self.key, data, rng)?;
         assemble(&self.slot, &body.nonce, &body.ciphertext)
     }
-
-    /// Replaces the password slot of `file` (the bytes this vault was opened from or last
-    /// saved to) with one for `new_password`. The encrypted body is copied unchanged, so
-    /// no entry is re-encrypted.
-    ///
-    /// # Errors
-    /// If `file` is not a well-formed vault file, or key derivation or wrapping fails.
-    pub fn rewrap(
-        &mut self,
-        file: &[u8],
-        new_password: &str,
-        params: KdfParams,
-        rng: &mut dyn Rng,
-    ) -> Result<Vec<u8>, VaultError> {
-        parse(file)?;
-        let slot = new_slot(new_password, &self.key, params, rng)?;
-        let mut rewrapped = prefix().to_vec();
-        rewrapped.extend_from_slice(&slot.to_bytes());
-        rewrapped.extend_from_slice(&file[SLOT_END..]);
-        self.slot = slot;
-        Ok(rewrapped)
-    }
 }
 
 /// Creates a new vault protected by `password` and returns it with its file bytes.
@@ -529,48 +507,6 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_password_replaces_only_the_slot() {
-        let (mut vault, file) = created();
-        let rewrapped = vault
-            .rewrap(
-                &file,
-                "a brand new password",
-                cheap(),
-                &mut CountingRng(100),
-            )
-            .unwrap();
-        assert_eq!(rewrapped[..12], file[..12]);
-        assert_ne!(rewrapped[12..109], file[12..109]);
-        assert_eq!(
-            rewrapped[109..],
-            file[109..],
-            "the encrypted body must not change"
-        );
-        assert_eq!(open_error(PASSWORD, &rewrapped), VaultError::UnwrapFailed);
-        let (_, data) = open("a brand new password", &rewrapped).unwrap();
-        assert_eq!(data, sample_vault());
-    }
-
-    #[test]
-    fn after_a_password_change_later_saves_use_the_new_password() {
-        let (mut vault, file) = created();
-        vault
-            .rewrap(&file, "another one", cheap(), &mut CountingRng(100))
-            .unwrap();
-        let saved = vault.save(&sample_vault(), &mut CountingRng(50)).unwrap();
-        assert!(open("another one", &saved).is_ok());
-        assert_eq!(open_error(PASSWORD, &saved), VaultError::UnwrapFailed);
-    }
-
-    #[test]
-    fn rewrapping_refuses_a_malformed_file() {
-        let (mut vault, _) = created();
-        assert!(vault
-            .rewrap(b"junk", "x", cheap(), &mut CountingRng(0))
-            .is_err());
-    }
-
-    #[test]
     fn small_vaults_have_the_same_file_size_whatever_their_entry_count() {
         let empty = create(PASSWORD, &VaultData::empty(0), cheap(), &mut CountingRng(0))
             .unwrap()
@@ -635,17 +571,6 @@ mod tests {
             open_with_key(&wrong, &file).unwrap_err(),
             VaultError::UnwrapFailed
         );
-    }
-
-    #[test]
-    fn opening_with_the_key_survives_a_password_change() {
-        let (mut vault, file) = created();
-        let key = vault.key_copy();
-        let rewrapped = vault
-            .rewrap(&file, "another password", cheap(), &mut CountingRng(9))
-            .unwrap();
-        assert!(open_with_key(&key, &rewrapped).is_ok());
-        assert!(open("another password", &rewrapped).is_ok());
     }
 
     #[test]

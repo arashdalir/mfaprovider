@@ -527,6 +527,23 @@ fn changing_anything_about_sync_needs_the_device_password() {
 }
 
 #[test]
+fn sync_carries_on_after_the_device_password_and_with_it_the_vault_key_changed() {
+    let mut pair = pair();
+    pair.first
+        .session
+        .change_password(&pair.first.password, "a new device password", kdf())
+        .unwrap();
+    pair.first.session.lock();
+    pair.first.session.unlock("a new device password").unwrap();
+
+    pair.second.add("added elsewhere");
+    pair.second.sync(&mut pair.cloud);
+    pair.first.sync(&mut pair.cloud);
+
+    assert!(pair.first.names().contains(&"added elsewhere".to_owned()));
+}
+
+#[test]
 fn a_missing_file_can_be_replaced() {
     let mut pair = pair();
     assert!(pair.first.repair(None).is_ok());

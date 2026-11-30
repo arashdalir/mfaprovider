@@ -23,8 +23,9 @@ use super::device_settings::{MemorySettings, SettingsStore};
 use super::dto::{
     DraftEditsRequest, DraftView, DuplicateKind, DuplicateView, EntryChangesRequest, EntryView,
     ImportChoice, ImportDecision, ImportFormatView, ImportItemView, ImportPreview, ImportResult,
-    ImportStatus, NewEntryRequest, OtpTypeView, RevealedSecret, SkippedItemView, VaultStatus,
-    apply_edits, draft_views, entry_views, otp_type_views, parse_entry_id,
+    ImportStatus, NewEntryRequest, OtpTypeView, PasswordChangeView, RevealedSecret,
+    SkippedItemView, VaultStatus, apply_edits, draft_views, entry_views, otp_type_views,
+    parse_entry_id,
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::picker_excuse::{Now, PickerExcuse};
@@ -472,13 +473,14 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         current: &str,
         new: &str,
         kdf: KdfParams,
-    ) -> Result<(), IpcError> {
+    ) -> Result<PasswordChangeView, IpcError> {
         if new.is_empty() {
             return Err(IpcError::invalid_input("the new password is empty"));
         }
         self.session.change_password(current, new, kdf)?;
-        self.note_password_typed();
-        Ok(())
+        Ok(PasswordChangeView {
+            biometric_turned_off: self.drop_biometric_wrap(),
+        })
     }
 }
 
@@ -2346,21 +2348,6 @@ mod tests {
         }
 
         #[test]
-        fn changing_the_password_starts_the_period_again_and_keeps_biometric_unlock() {
-            let mut device = enabled_and_locked();
-            device.service.unlock(PASSWORD).unwrap();
-            device.service.set_idle_lock(None).unwrap();
-            device.clock.advance_secs(7 * DAY_SECONDS + 1);
-            device
-                .service
-                .change_password(PASSWORD, "the replacement password", KdfParams::MINIMUM)
-                .unwrap();
-            device.service.lock();
-            assert!(!device.service.biometric_status().password_due);
-            device.service.unlock_with_biometric().unwrap();
-        }
-
-        #[test]
         fn a_biometric_unlock_does_not_start_the_period_again() {
             let mut device = enabled_and_locked();
             device.clock.advance_secs(6 * DAY_SECONDS);
@@ -2386,15 +2373,52 @@ mod tests {
         }
 
         #[test]
-        fn locking_keeps_the_setting_and_a_password_change_keeps_the_biometric_working() {
+        fn a_password_change_turns_biometric_unlock_off_and_says_so() {
             let mut device = device();
             device.service.biometric_enable(PASSWORD).unwrap();
+            let changed = device
+                .service
+                .change_password(PASSWORD, "another password", KdfParams::MINIMUM)
+                .unwrap();
+            assert!(changed.biometric_turned_off);
+            assert!(!device.phone.holds_a_wrap());
+            assert!(!device.service.biometric_status().enabled);
+        }
+
+        #[test]
+        fn biometric_unlock_works_again_once_turned_on_with_the_new_password() {
+            let mut device = enabled_and_locked();
+            device.service.unlock(PASSWORD).unwrap();
             device
                 .service
                 .change_password(PASSWORD, "another password", KdfParams::MINIMUM)
                 .unwrap();
+            device.service.biometric_enable("another password").unwrap();
             device.service.lock();
-            assert!(device.service.biometric_status().enabled);
+            device.service.unlock_with_biometric().unwrap();
+        }
+
+        #[test]
+        fn a_password_change_without_biometric_unlock_does_not_report_turning_it_off() {
+            let mut device = device();
+            let changed = device
+                .service
+                .change_password(PASSWORD, "another password", KdfParams::MINIMUM)
+                .unwrap();
+            assert!(!changed.biometric_turned_off);
+        }
+
+        #[test]
+        fn a_refused_password_change_keeps_biometric_unlock() {
+            let mut device = enabled_and_locked();
+            device.service.unlock(PASSWORD).unwrap();
+            assert!(
+                device
+                    .service
+                    .change_password("wrong", "another password", KdfParams::MINIMUM)
+                    .is_err()
+            );
+            device.service.lock();
             device.service.unlock_with_biometric().unwrap();
         }
 
