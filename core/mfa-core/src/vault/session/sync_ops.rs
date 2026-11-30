@@ -45,6 +45,8 @@ pub enum SyncError {
     PasswordTooWeak,
     #[error("a new master key needs a new place for the sync file")]
     SameLocation,
+    #[error("that is where the sync file already is")]
+    AlreadyThere,
     #[error("the sync file's revision number cannot grow any further")]
     RevisionExhausted,
     #[error(transparent)]
@@ -99,6 +101,12 @@ impl PendingSyncSetup {
     pub fn sync_secret(&self) -> &SyncSecret {
         &self.state.sync_secret
     }
+}
+
+/// A move of the sync file that the device password has allowed and that has not happened.
+#[derive(Debug)]
+pub struct PendingMove {
+    provider: ProviderConfig,
 }
 
 /// A sync file opened for joining; nothing has changed yet.
@@ -372,6 +380,39 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
                 if let Some(change) = &upload.password_change {
                     sync.password_change = Some(change.clone());
                 }
+            }
+        })
+    }
+
+    /// Allows the sync file to move. Ask this before anything is written to the new place.
+    ///
+    /// # Errors
+    /// A wrong device password, [`SyncError::NotEnabled`], [`SyncError::AlreadyThere`], or
+    /// locked.
+    pub fn prepare_move(
+        &mut self,
+        device_password: &str,
+        provider: ProviderConfig,
+    ) -> Result<PendingMove, SyncError> {
+        self.confirm_for_sync(device_password)?;
+        if self.sync_state()?.provider == provider {
+            return Err(SyncError::AlreadyThere);
+        }
+        Ok(PendingMove { provider })
+    }
+
+    /// Points this device at the new place. `found` is what is there now: it must open with
+    /// this device's keys, whether this device copied it there or another one did.
+    ///
+    /// # Errors
+    /// Any [`SyncFileError`] if `found` does not open (the device stays where it was),
+    /// [`SyncError::NotEnabled`], locked, or the vault cannot be saved.
+    pub fn commit_move(&mut self, pending: PendingMove, found: &[u8]) -> Result<(), SyncError> {
+        let state = self.sync_state()?;
+        open_with_master_key(&state.sync_id, &state.master_key, found)?;
+        self.change_for_sync(|data| {
+            if let Some(sync) = &mut data.sync {
+                sync.provider = pending.provider;
             }
         })
     }

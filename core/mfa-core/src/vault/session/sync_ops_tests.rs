@@ -13,6 +13,7 @@ use crate::vault::test_support::{CountingRng, FakeClock};
 
 const SYNC_PASSWORD: &str = "a long sync passphrase";
 const HERE: &str = "cloud/vault.mfasync";
+const THERE: &str = "/cloud/moved.mfasync";
 
 struct Device {
     session: VaultSession<MemoryStorage, FakeClock, CountingRng>,
@@ -687,4 +688,65 @@ fn a_later_change_by_another_device_is_not_an_old_password() {
 
     assert!(!pair.first.sees_old_password(&pair.cloud.clone()));
     assert!(!pair.first.sees_old_password(&before));
+}
+
+#[test]
+fn moving_points_the_device_at_the_new_place_and_keeps_the_keys() {
+    let mut pair = pair();
+    let pending = pair
+        .first
+        .session
+        .prepare_move(&pair.first.password, at(THERE))
+        .unwrap();
+    assert_eq!(pair.first.session.sync_provider(), Ok(at(HERE)));
+
+    pair.first
+        .session
+        .commit_move(pending, &pair.cloud)
+        .unwrap();
+
+    assert_eq!(pair.first.session.sync_provider(), Ok(at(THERE)));
+    pair.first.add("after the move");
+    pair.first.sync(&mut pair.cloud);
+    pair.second.sync(&mut pair.cloud);
+    assert!(pair.second.names().contains(&"after the move".to_owned()));
+}
+
+#[test]
+fn moving_asks_for_the_device_password() {
+    let mut pair = pair();
+    let refused = pair.first.session.prepare_move("not it", at(THERE));
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::Session(SessionError::Vault(VaultError::UnwrapFailed))
+    );
+}
+
+#[test]
+fn moving_to_where_the_file_already_is_is_refused() {
+    let mut pair = pair();
+    let refused = pair
+        .first
+        .session
+        .prepare_move(&pair.first.password, at(HERE));
+    assert_eq!(refused.unwrap_err(), SyncError::AlreadyThere);
+}
+
+#[test]
+fn the_device_stays_unless_the_file_there_opens_with_its_keys() {
+    let mut pair = pair();
+    let mut stranger = device(9, &pair.clock);
+    let (foreign, _) = stranger.turn_on(THERE);
+    for unusable in [foreign.as_slice(), b"not a sync file"] {
+        let pending = pair
+            .first
+            .session
+            .prepare_move(&pair.first.password, at(THERE))
+            .unwrap();
+        assert!(matches!(
+            pair.first.session.commit_move(pending, unusable),
+            Err(SyncError::File(_))
+        ));
+        assert_eq!(pair.first.session.sync_provider(), Ok(at(HERE)));
+    }
 }

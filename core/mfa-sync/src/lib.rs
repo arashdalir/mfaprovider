@@ -10,4 +10,4 @@ mod round;
 pub use file::FileProvider;
 pub use memory::MemoryProvider;
 pub use provider::{Guarantee, Guarantees, ProviderError, Snapshot, StorageProvider, Version};
-pub use round::{change_password_round, sync_round, RoundError, RoundOutcome};
+pub use round::{change_password_round, move_round, sync_round, RoundError, RoundOutcome};

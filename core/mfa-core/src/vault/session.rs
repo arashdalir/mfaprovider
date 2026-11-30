@@ -20,8 +20,8 @@ use crate::password_strength::password_strength;
 mod sync_ops;
 
 pub use sync_ops::{
-    JoinPreview, PendingJoin, PendingSyncSetup, SyncError, SyncStatus, SyncStep, Upload,
-    MIN_SYNC_PASSWORD_CHARS,
+    JoinPreview, PendingJoin, PendingMove, PendingSyncSetup, SyncError, SyncStatus, SyncStep,
+    Upload, MIN_SYNC_PASSWORD_CHARS,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]

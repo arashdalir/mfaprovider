@@ -9,7 +9,9 @@ use mfa_core::vault::{
     Clock, KdfParams, LockPolicy, MemoryStorage, NewEntry, ProviderConfig, Rng, SyncError,
     SyncFileError, VaultSession,
 };
-use mfa_sync::{change_password_round, sync_round, MemoryProvider, RoundError, StorageProvider};
+use mfa_sync::{
+    change_password_round, move_round, sync_round, MemoryProvider, RoundError, StorageProvider,
+};
 
 const DEVICE_PASSWORD: &str = "a device password";
 const SYNC_PASSWORD: &str = "a long sync passphrase";
@@ -267,4 +269,86 @@ fn a_password_change_that_could_not_be_written_is_not_watched_for() {
 
     assert_eq!(changed, Err(RoundError::KeepsChanging));
     assert!(!outcome.old_password_returned);
+}
+
+fn elsewhere() -> ProviderConfig {
+    ProviderConfig::new("memory", [("place", "elsewhere")])
+}
+
+fn relocate(
+    device: &mut Device,
+    from: &mut MemoryProvider,
+    to: &mut MemoryProvider,
+) -> Result<(), RoundError> {
+    move_round(device, from, to, DEVICE_PASSWORD, elsewhere())
+}
+
+#[test]
+fn moving_copies_the_file_and_a_second_device_follows_without_overwriting_it() {
+    let mut pair = pair();
+    let mut new_place = MemoryProvider::new();
+
+    relocate(&mut pair.first, &mut pair.cloud, &mut new_place).unwrap();
+    assert_eq!(new_place.contents(), pair.cloud.contents());
+    add(&mut pair.first, "after the move");
+    sync_round(&mut pair.first, &mut new_place).unwrap();
+    let moved = new_place.contents();
+
+    relocate(&mut pair.second, &mut pair.cloud, &mut new_place).unwrap();
+    assert_eq!(new_place.contents(), moved);
+    sync_round(&mut pair.second, &mut new_place).unwrap();
+    assert_eq!(names(&mut pair.second), ["after the move"]);
+}
+
+#[test]
+fn a_wrong_device_password_writes_nothing_to_the_new_place() {
+    let mut pair = pair();
+    let mut new_place = MemoryProvider::new();
+
+    let refused = move_round(
+        &mut pair.first,
+        &mut pair.cloud,
+        &mut new_place,
+        "not it",
+        elsewhere(),
+    );
+
+    assert!(matches!(refused, Err(RoundError::Sync(_))));
+    assert_eq!(new_place.contents(), None);
+}
+
+#[test]
+fn another_file_at_the_new_place_is_left_alone_and_the_device_stays() {
+    let mut pair = pair();
+    let mut new_place = MemoryProvider::new();
+    new_place.set_contents(Some(b"somebody's file".to_vec()));
+
+    let refused = relocate(&mut pair.first, &mut pair.cloud, &mut new_place);
+
+    assert!(matches!(refused, Err(RoundError::Sync(SyncError::File(_)))));
+    assert_eq!(new_place.contents(), Some(b"somebody's file".to_vec()));
+    assert_eq!(pair.first.sync_provider(), Ok(config()));
+}
+
+#[test]
+fn with_no_file_in_either_place_there_is_nothing_to_move() {
+    let mut pair = pair();
+    pair.cloud.set_contents(None);
+
+    let refused = relocate(&mut pair.first, &mut pair.cloud, &mut MemoryProvider::new());
+
+    assert_eq!(refused, Err(RoundError::Missing));
+    assert_eq!(pair.first.sync_provider(), Ok(config()));
+}
+
+#[test]
+fn an_interrupted_copy_leaves_the_device_where_it_was() {
+    let mut pair = pair();
+    let mut new_place = MemoryProvider::new();
+    new_place.interrupt_next_write();
+
+    let refused = relocate(&mut pair.first, &mut pair.cloud, &mut new_place);
+
+    assert!(matches!(refused, Err(RoundError::Provider(_))));
+    assert_eq!(pair.first.sync_provider(), Ok(config()));
 }

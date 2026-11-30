@@ -1,4 +1,6 @@
-use mfa_core::vault::{Clock, KdfParams, Rng, Storage, SyncError, SyncStep, VaultSession};
+use mfa_core::vault::{
+    Clock, KdfParams, ProviderConfig, Rng, Storage, SyncError, SyncStep, VaultSession,
+};
 use thiserror::Error;
 
 use crate::provider::{ProviderError, StorageProvider};
@@ -57,6 +59,29 @@ pub fn change_password_round<S: Storage, C: Clock, R: Rng>(
     run(session, provider, |session, file| {
         session.change_sync_password(device_password, file, new_password, kdf)
     })
+}
+
+/// Moves the sync file (ADR-0019). If nothing is at the new place, the file is copied there;
+/// if a file is there already, because another device moved it, it is left as it is. The
+/// device follows only if what is there opens with its keys. The old file stays.
+///
+/// # Errors
+/// See [`RoundError`] and [`VaultSession::prepare_move`]. On an error the device keeps
+/// using the old place.
+pub fn move_round<S: Storage, C: Clock, R: Rng>(
+    session: &mut VaultSession<S, C, R>,
+    from: &mut (impl StorageProvider + ?Sized),
+    to: &mut (impl StorageProvider + ?Sized),
+    device_password: &str,
+    new_place: ProviderConfig,
+) -> Result<(), RoundError> {
+    let pending = session.prepare_move(device_password, new_place)?;
+    if to.read()?.is_none() {
+        let original = from.read()?.ok_or(RoundError::Missing)?;
+        to.create(&original.bytes)?;
+    }
+    let found = to.read()?.ok_or(RoundError::Missing)?;
+    Ok(session.commit_move(pending, &found.bytes)?)
 }
 
 fn run<S: Storage, C: Clock, R: Rng>(

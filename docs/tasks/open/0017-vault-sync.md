@@ -102,7 +102,25 @@ A share *link* to a password-protected folder is a web page, not something an ap
 - 2026-11-30: Pushed; CI passed on 6670cb5.
 - 2026-11-30: step 4 screens that set a sync password use `PasswordStrengthMeter` (ADR-0024,
   TASK-0026).
+- 2026-11-30: User: require the device password for moving the sync file (ADR-0025); start step 4.
+  Step 4 in parts, each test first and committed on its own:
+  - 4a core and `mfa-sync`: move the sync file (device password first; the device points to the
+    new place only once the file there opens with its keys, which also covers a second device
+    following a move).
+  - 4b choosing the file on desktop. Needs a decision (ADR): the app has no file dialog yet.
+    The path should be chosen and kept on the Rust side, never supplied by the page.
+  - 4c shell: sync commands over `mfa-sync` (status, turn on, join, sync now, turn off).
+  - 4d UI for those, with the recovery sheet and warnings.
+  - 4e change sync password, new master key, repair, move; conflicted copies; automatic rounds.
+- 2026-11-30: **4a done**, tests first: core `prepare_move`/`commit_move`, `mfa_sync::move_round`.
+  Core 256 + 114 + 8 + 4, mfa-sync 8 + 14, shell 151, clippy, fmt, core `cargo deny`.
+  For 4e: the old file stays, and a device that has not moved keeps syncing to it unnoticed, so
+  the UI must say what to do with it (ADR-0019: remove it once; a device then reports it
+  missing and must not be offered a repair there without that explanation). An interrupted copy
+  can leave a half-written file at the new place, which a retry refuses: the user has to remove
+  it.
+- 2026-11-30: ADR-0026 proposed (the file dialog, for 4b).
 
 ## Next step
-1. Step 4: shell and UI (see the breakdown), with ADR-0020. Include the old-password warning (`old_password_returned`) and `older_than_seen`.
+1. User reviews ADR-0026; then 4b, 4c.
 2. Parked: password managers (the review of ADR-0021 is still open).
