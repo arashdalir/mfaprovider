@@ -122,5 +122,5 @@ A share *link* to a password-protected folder is a web page, not something an ap
 - 2026-11-30: ADR-0026 proposed (the file dialog, for 4b).
 
 ## Next step
-1. User reviews ADR-0026; then 4b, 4c.
+1. 4b and 4c (ADR-0026 accepted by the user, 2026-11-30).
 2. Parked: password managers (the review of ADR-0021 is still open).

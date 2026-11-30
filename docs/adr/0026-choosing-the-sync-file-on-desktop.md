@@ -1,6 +1,6 @@
 # ADR-0026: Choosing the sync file on desktop
 
-- Status: proposed
+- Status: accepted (user, 2026-11-30)
 - Date: 2026-11-30
 - Related tasks: TASK-0017
 
@@ -19,7 +19,7 @@ written (ADR-0020).
    shows the path.
 
 ## Decision
-Proposed: option 3. The sync commands take no path from the page: they use the one chosen in the
+Option 3. The sync commands take no path from the page: they use the one chosen in the
 last dialog, or the one stored in the vault. Which of the two libraries is decided by what they
 add and their licences. Android is separate (step 5 of TASK-0017).
 

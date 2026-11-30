@@ -464,7 +464,9 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         if new.is_empty() {
             return Err(IpcError::invalid_input("the new password is empty"));
         }
-        Ok(self.session.change_password(current, new, kdf)?)
+        self.session.change_password(current, new, kdf)?;
+        self.note_password_typed();
+        Ok(())
     }
 }
 
@@ -2315,6 +2317,21 @@ mod tests {
             let mut device = enabled_and_locked();
             device.clock.advance_secs(7 * DAY_SECONDS + 1);
             device.service.unlock(PASSWORD).unwrap();
+            device.service.lock();
+            assert!(!device.service.biometric_status().password_due);
+            device.service.unlock_with_biometric().unwrap();
+        }
+
+        #[test]
+        fn changing_the_password_starts_the_period_again_and_keeps_biometric_unlock() {
+            let mut device = enabled_and_locked();
+            device.service.unlock(PASSWORD).unwrap();
+            device.service.set_idle_lock(None).unwrap();
+            device.clock.advance_secs(7 * DAY_SECONDS + 1);
+            device
+                .service
+                .change_password(PASSWORD, "the replacement password", KdfParams::MINIMUM)
+                .unwrap();
             device.service.lock();
             assert!(!device.service.biometric_status().password_due);
             device.service.unlock_with_biometric().unwrap();

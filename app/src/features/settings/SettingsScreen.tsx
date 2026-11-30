@@ -11,6 +11,7 @@ import { useApi } from "@/ipc/api-context";
 import type { BiometricStatus } from "@/ipc/client";
 import { describeError } from "@/ipc/error-message";
 
+import { ChangeDevicePassword } from "./ChangePasswordForm";
 import {
   CLIPBOARD_CLEAR_OPTIONS,
   IDLE_LOCK_OPTIONS,
@@ -205,6 +206,7 @@ export function SettingsScreen({
           )}
         </div>
       )}
+      <ChangeDevicePassword />
       <ThemeSwitch theme={theme} onChange={onThemeChange} />
       {problem && (
         <p role="alert" className="text-sm text-destructive">
