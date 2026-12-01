@@ -50,7 +50,7 @@ describe("choosing the file", () => {
     const { api } = open();
     await screen.findByRole("option", { name: /otpauth/ });
     await userEvent.click(screen.getByLabelText("Choose the export file"));
-    expect(api.expectFilePicker).toHaveBeenCalledTimes(1);
+    expect(api.expectSystemScreen).toHaveBeenCalledTimes(1);
   });
 
   it("offers the formats and sends the chosen file to the core as base64", async () => {

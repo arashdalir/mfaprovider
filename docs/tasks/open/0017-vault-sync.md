@@ -148,6 +148,8 @@ A share *link* to a password-protected folder is a web page, not something an ap
   For 4e or later: the app cannot print or save the recovery sheet (saving it would be a
   plaintext export, which needs its own confirmation); no scanning of the secret; minimising
   during turn-on locks the app and a new secret is made on the next try (the screen says so).
+- 2026-11-30: CI passed on dfa430b (TASK-0028) and 6d4b041 (4d).
+- 2026-12-01: installed the 6d4b041 debug APK on the user's phone over USB, over the existing app (data kept). Wi-Fi was too slow to copy it. Phones have no sync screens yet (step 5).
 
 ## Next step
 1. The user tries sync in the real app (turn on, sync now, show secret, turn off); fix what

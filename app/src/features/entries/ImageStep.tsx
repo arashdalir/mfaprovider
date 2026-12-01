@@ -45,7 +45,7 @@ export function ImageStep({
         <input
           id="qr-image"
           type="file"
-          onClick={() => void api.expectFilePicker()}
+          onClick={() => void api.expectSystemScreen()}
           accept="image/png,image/jpeg"
           disabled={busy}
           onChange={(event) => void choose(event)}

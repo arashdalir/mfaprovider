@@ -2,11 +2,16 @@ import { Eye, EyeOff } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 
 import { Input } from "@/components/ui/input";
+import { useApi } from "@/ipc/api-context";
 
 type Props = Omit<ComponentProps<"input">, "type" | "value"> & { value: string };
 
-/** A password box with an eye button (ADR-0023). */
+/**
+ * A password box with an eye button (ADR-0023). Focusing it may bring up a password manager's
+ * own screen on a phone, so the shell is told to expect that trip (ADR-0028).
+ */
 export function PasswordInput({ value, disabled, ...props }: Props) {
+  const api = useApi();
   const [shown, setShown] = useShownUntilEmptied(value);
   const toggleLabel = shown ? "Hide password" : "Show password";
   const Icon = shown ? EyeOff : Eye;
@@ -15,6 +20,10 @@ export function PasswordInput({ value, disabled, ...props }: Props) {
     <div className="relative">
       <Input
         {...props}
+        onFocus={(event) => {
+          void api.expectSystemScreen();
+          props.onFocus?.(event);
+        }}
         type={shown ? "text" : "password"}
         data-password-box
         value={value}

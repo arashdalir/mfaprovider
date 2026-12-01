@@ -122,11 +122,11 @@ pub async fn report_foregrounded(state: State<'_, AppState>) -> Result<(), IpcEr
     Ok(())
 }
 
-/// Only a phone's file picker takes the app off the screen; on a desktop nothing is excused.
+/// Only on a phone does a system screen (file picker, password manager) cover the app; on a desktop nothing is excused.
 #[tauri::command]
-pub async fn expect_file_picker(state: State<'_, AppState>) -> Result<(), IpcError> {
+pub async fn expect_system_screen(state: State<'_, AppState>) -> Result<(), IpcError> {
     if cfg!(mobile) {
-        state.service().expect_file_picker();
+        state.service().expect_system_screen();
     }
     Ok(())
 }

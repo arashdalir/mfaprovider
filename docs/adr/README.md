@@ -29,3 +29,4 @@
 | [0025](0025-device-password-before-moving-the-sync-file.md) | The device password before moving the sync file | accepted |
 | [0026](0026-choosing-the-sync-file-on-desktop.md) | Choosing the sync file on desktop: a dialog owned by the Rust side | accepted |
 | [0027](0027-protecting-the-local-vault-after-a-leak.md) | Protecting the local vault: a new vault key on every password change (replaces that part of ADR-0011 and ADR-0016); a second secret is not decided | accepted |
+| [0028](0028-password-manager-screens-do-not-lock.md) | A password manager's screen on a phone does not lock the vault (the ADR-0017 excuse, on focusing a password box, plus one follow-up trip) | proposed |

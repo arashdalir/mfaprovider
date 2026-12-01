@@ -1,7 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiContext } from "@/ipc/api-context";
+import { fakeApi } from "@/test/fake-api";
 
 import { PasswordInput } from "./PasswordInput";
 
@@ -23,8 +26,12 @@ function Form({ disabled = false }: { disabled?: boolean }) {
   );
 }
 
-function setUp(disabled = false) {
-  render(<Form disabled={disabled} />);
+function setUp(disabled = false, api = fakeApi()) {
+  render(
+    <ApiContext.Provider value={api}>
+      <Form disabled={disabled} />
+    </ApiContext.Provider>,
+  );
   const box = screen.getByLabelText<HTMLInputElement>("Device password");
   return { box, user: userEvent.setup() };
 }
@@ -32,6 +39,15 @@ function setUp(disabled = false) {
 const eye = (name: "Show password" | "Hide password") => screen.getByRole("button", { name });
 
 describe("PasswordInput", () => {
+  it("tells the shell to expect a system screen when it gets focus", async () => {
+    const api = fakeApi({ expectSystemScreen: vi.fn().mockResolvedValue(undefined) });
+    const { box, user } = setUp(false, api);
+
+    await user.click(box);
+
+    expect(api.expectSystemScreen).toHaveBeenCalledTimes(1);
+  });
+
   it("starts hidden, and the eye shows and hides what was typed", async () => {
     const { box, user } = setUp();
     await user.type(box, "abc");

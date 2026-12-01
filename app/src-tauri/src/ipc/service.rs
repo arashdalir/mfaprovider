@@ -123,18 +123,19 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.drop_pending_if_locked();
     }
 
-    /// The user is about to leave for the system's file picker (ADR-0017).
-    pub fn expect_file_picker(&mut self) {
+    /// The user is about to leave for a system screen: the file picker (ADR-0017) or a password manager (ADR-0028).
+    pub fn expect_system_screen(&mut self) {
         if self.session.is_unlocked() {
             let now = self.now();
             self.picker_excuse.grant(now);
         }
     }
 
-    /// The app is on the screen again; an excuse never outlasts the trip it was given for.
+    /// The app is on the screen again; an excuse never outlasts its trip by more than the short follow-up.
     pub fn return_to_foreground(&mut self) {
         self.lock_if_picker_overstayed();
-        self.picker_excuse.clear();
+        let now = self.now();
+        self.picker_excuse.returned(now);
     }
 
     fn lock_if_picker_overstayed(&mut self) {
@@ -973,7 +974,7 @@ mod tests {
     #[test]
     fn the_trip_to_the_file_picker_does_not_lock() {
         let (mut service, _, clock) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         service.notify(SystemEvent::Backgrounded);
         clock.advance_secs(60);
         service.tick();
@@ -982,9 +983,23 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_excuse_is_used_up_by_one_trip() {
+    fn a_screen_that_opens_another_straight_after_does_not_lock() {
+        let (mut service, _, clock) = unlocked();
+        service.expect_system_screen();
+        service.notify(SystemEvent::Backgrounded);
+        service.return_to_foreground();
+        clock.advance_secs(2);
+        service.notify(SystemEvent::Backgrounded);
+        service.return_to_foreground();
+        assert!(service.status().unwrap().unlocked);
+    }
+
+    #[test]
+    fn only_one_follow_up_trip_is_excused() {
         let (mut service, _, _) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
+        service.notify(SystemEvent::Backgrounded);
+        service.return_to_foreground();
         service.notify(SystemEvent::Backgrounded);
         service.return_to_foreground();
         service.notify(SystemEvent::Backgrounded);
@@ -992,9 +1007,20 @@ mod tests {
     }
 
     #[test]
+    fn a_departure_long_after_the_trip_locks() {
+        let (mut service, _, clock) = unlocked();
+        service.expect_system_screen();
+        service.notify(SystemEvent::Backgrounded);
+        service.return_to_foreground();
+        clock.advance_secs(6);
+        service.notify(SystemEvent::Backgrounded);
+        assert!(!service.status().unwrap().unlocked);
+    }
+
+    #[test]
     fn a_second_departure_during_the_trip_locks() {
         let (mut service, _, _) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         service.notify(SystemEvent::Backgrounded);
         service.notify(SystemEvent::Backgrounded);
         assert!(!service.status().unwrap().unlocked);
@@ -1003,7 +1029,7 @@ mod tests {
     #[test]
     fn staying_away_too_long_locks_without_the_app_coming_back() {
         let (mut service, _, clock) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         service.notify(SystemEvent::Backgrounded);
         clock.advance_secs(121);
         service.tick();
@@ -1013,7 +1039,7 @@ mod tests {
     #[test]
     fn coming_back_too_late_locks() {
         let (mut service, _, clock) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         service.notify(SystemEvent::Backgrounded);
         clock.advance_secs(121);
         service.return_to_foreground();
@@ -1023,7 +1049,7 @@ mod tests {
     #[test]
     fn an_old_excuse_covers_nothing() {
         let (mut service, _, clock) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         clock.advance_secs(121);
         service.notify(SystemEvent::Backgrounded);
         assert!(!service.status().unwrap().unlocked);
@@ -1032,7 +1058,7 @@ mod tests {
     #[test]
     fn the_excuse_does_not_cover_suspending() {
         let (mut service, _, _) = unlocked();
-        service.expect_file_picker();
+        service.expect_system_screen();
         service.notify(SystemEvent::Suspended);
         assert!(!service.status().unwrap().unlocked);
     }

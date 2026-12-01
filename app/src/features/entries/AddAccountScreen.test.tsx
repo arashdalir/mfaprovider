@@ -158,7 +158,7 @@ describe("reading an image", () => {
     const { api } = open();
     await userEvent.click(screen.getByRole("button", { name: "Read a QR code from an image" }));
     await userEvent.click(screen.getByLabelText(/Choose a PNG or JPEG/));
-    expect(api.expectFilePicker).toHaveBeenCalledTimes(1);
+    expect(api.expectSystemScreen).toHaveBeenCalledTimes(1);
   });
 
   it("sends the file as base64 and reviews the single account found", async () => {

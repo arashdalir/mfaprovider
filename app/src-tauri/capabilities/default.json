@@ -18,7 +18,7 @@
     "allow-record-activity",
     "allow-report-backgrounded",
     "allow-report-foregrounded",
-    "allow-expect-file-picker",
+    "allow-expect-system-screen",
     "allow-set-idle-lock",
     "allow-list-entries",
     "allow-add-entry",

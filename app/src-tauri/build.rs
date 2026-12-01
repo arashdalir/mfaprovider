@@ -17,7 +17,7 @@ const COMMANDS: &[&str] = &[
     "record_activity",
     "report_backgrounded",
     "report_foregrounded",
-    "expect_file_picker",
+    "expect_system_screen",
     "set_idle_lock",
     "list_entries",
     "add_entry",

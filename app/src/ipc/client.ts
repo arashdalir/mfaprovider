@@ -89,7 +89,7 @@ export const ipc = {
   reportBackgrounded: () => call<void>("report_backgrounded"),
   reportForegrounded: () => call<void>("report_foregrounded"),
   /** Call as the user opens a file picker, so that on a phone the trip does not lock. */
-  expectFilePicker: () => call<void>("expect_file_picker"),
+  expectSystemScreen: () => call<void>("expect_system_screen"),
   syncStatus: () => call<SyncStatusView>("sync_status"),
   /** Opens the app's own file dialog; resolves to the picked path for display, or null. */
   chooseSyncFile: (purpose: SyncFilePurpose) =>

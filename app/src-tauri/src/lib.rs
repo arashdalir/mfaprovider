@@ -90,7 +90,7 @@ pub fn run() {
             commands::record_activity,
             commands::report_backgrounded,
             commands::report_foregrounded,
-            commands::expect_file_picker,
+            commands::expect_system_screen,
             commands::set_idle_lock,
             commands::list_entries,
             commands::add_entry,
