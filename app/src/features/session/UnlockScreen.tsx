@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { CredentialName } from "@/features/credentials/CredentialName";
 import { devicePasswordName } from "@/features/credentials/credential-names";
 import { useApi } from "@/ipc/api-context";
-import type { BiometricStatus } from "@/ipc/client";
+import { IpcCallError, type BiometricStatus } from "@/ipc/client";
 import { describeError } from "@/ipc/error-message";
 
 export function UnlockScreen({ onUnlocked }: { onUnlocked: () => void }) {
@@ -22,19 +22,28 @@ export function UnlockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     api.biometricStatus().then(setBiometrics, () => setBiometrics(null));
   }, [api]);
 
-  async function unlockWithBiometrics() {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await api.unlockWithBiometric();
-      onUnlocked();
-    } catch (error) {
-      setProblem(describeError(error));
-      api.biometricStatus().then(setBiometrics, () => setBiometrics(null));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const unlockWithBiometrics = useCallback(
+    async (offered: boolean) => {
+      setBusy(true);
+      setProblem(null);
+      try {
+        await api.unlockWithBiometric();
+        onUnlocked();
+      } catch (error) {
+        // Turning down a prompt the app opened by itself is an answer, not a problem.
+        if (!(offered && error instanceof IpcCallError && error.code === "biometric_cancelled")) {
+          setProblem(describeError(error));
+        }
+        api.biometricStatus().then(setBiometrics, () => setBiometrics(null));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, onUnlocked],
+  );
+
+  const mayUseBiometrics = biometrics?.enabled === true && !biometrics.password_due;
+  useOfferFingerprint(mayUseBiometrics, () => void unlockWithBiometrics(true));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -60,13 +69,13 @@ export function UnlockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {biometrics?.enabled && !biometrics.password_due && (
+        {mayUseBiometrics && (
           <Button
             type="button"
             variant="secondary"
             className="mb-4 w-full"
             disabled={busy}
-            onClick={() => void unlockWithBiometrics()}
+            onClick={() => void unlockWithBiometrics(false)}
           >
             Unlock with fingerprint or face
           </Button>
@@ -102,4 +111,32 @@ export function UnlockScreen({ onUnlocked }: { onUnlocked: () => void }) {
       </CardContent>
     </Card>
   );
+}
+
+/**
+ * Asks for the fingerprint by itself whenever the unlock screen is on the screen, once for
+ * each time the app comes back. Cancelling leaves the password box, which is always there.
+ */
+function useOfferFingerprint(allowed: boolean, offer: () => void) {
+  const offered = useRef(false);
+  const latestOffer = useRef(offer);
+  useEffect(() => {
+    latestOffer.current = offer;
+  });
+  useEffect(() => {
+    if (!allowed) {
+      return;
+    }
+    const offerIfShown = () => {
+      if (document.visibilityState === "hidden") {
+        offered.current = false;
+      } else if (!offered.current) {
+        offered.current = true;
+        latestOffer.current();
+      }
+    };
+    offerIfShown();
+    document.addEventListener("visibilitychange", offerIfShown);
+    return () => document.removeEventListener("visibilitychange", offerIfShown);
+  }, [allowed]);
 }

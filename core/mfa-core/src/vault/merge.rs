@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
-use super::model::{Entry, EntryId, Extra, Tombstone, VaultData};
+use super::model::{Entry, EntryId, Extra, Folder, Tombstone, VaultData};
 
 const COUNTER: &str = "counter";
 
@@ -24,6 +24,7 @@ pub struct Merged {
 #[derive(Debug)]
 enum Record {
     Present(Box<Entry>),
+    Folder(Box<Folder>),
     Deleted(i64),
 }
 
@@ -32,6 +33,7 @@ pub fn merge(local: VaultData, remote: VaultData) -> Merged {
     let local_before = Summary::of(&local);
     let remote_before = Summary::of(&remote);
     let local_order: Vec<EntryId> = local.entries.iter().map(|entry| entry.id).collect();
+    let local_folder_order: Vec<EntryId> = local.folders.iter().map(|folder| folder.id).collect();
 
     let (created_at, updated_at) = (
         local.created_at.min(remote.created_at),
@@ -42,17 +44,28 @@ pub fn merge(local: VaultData, remote: VaultData) -> Merged {
         (remote.updated_at, remote.extra),
     );
     let mut records = BTreeMap::new();
-    collect(&mut records, local.entries, local.tombstones);
-    collect(&mut records, remote.entries, remote.tombstones);
+    collect(&mut records, local.entries, local.folders, local.tombstones);
+    collect(
+        &mut records,
+        remote.entries,
+        remote.folders,
+        remote.tombstones,
+    );
 
-    let (entries, tombstones) = split(records);
+    let (entries, mut folders, tombstones) = split(records);
+    break_cycles(&mut folders);
     let data = VaultData {
         created_at,
         updated_at,
-        entries: in_local_order(entries, &local_order),
+        entries: in_local_order(entries, &local_order, |entry| (entry.id, entry.created_at)),
+        folders: in_local_order(folders, &local_folder_order, |folder| {
+            (folder.id, folder.created_at)
+        }),
+        unknown_items: union(local.unknown_items, remote.unknown_items),
         tombstones,
         // Settings of this device; whatever the other copy holds is not ours to take.
-        sync: local.sync,
+        syncs: local.syncs,
+        placements: local.placements,
         extra,
     };
     let after = Summary::of(&data);
@@ -66,15 +79,19 @@ pub fn merge(local: VaultData, remote: VaultData) -> Merged {
 fn collect(
     records: &mut BTreeMap<[u8; 16], (EntryId, Record)>,
     entries: Vec<Entry>,
+    folders: Vec<Folder>,
     tombstones: Vec<Tombstone>,
 ) {
     let present = entries
         .into_iter()
         .map(|entry| (entry.id, Record::Present(Box::new(entry))));
+    let folders = folders
+        .into_iter()
+        .map(|folder| (folder.id, Record::Folder(Box::new(folder))));
     let deleted = tombstones
         .into_iter()
         .map(|tombstone| (tombstone.id, Record::Deleted(tombstone.deleted_at)));
-    for (id, record) in present.chain(deleted) {
+    for (id, record) in present.chain(folders).chain(deleted) {
         let key = *id.as_bytes();
         let winner = match records.remove(&key) {
             Some((_, known)) => resolve(known, record),
@@ -95,7 +112,33 @@ fn resolve(first: Record, second: Record) -> Record {
                 Record::Present(entry)
             }
         }
+        (Record::Deleted(deleted_at), Record::Folder(folder))
+        | (Record::Folder(folder), Record::Deleted(deleted_at)) => {
+            if deleted_at >= folder.updated_at {
+                Record::Deleted(deleted_at)
+            } else {
+                Record::Folder(folder)
+            }
+        }
         (Record::Present(a), Record::Present(b)) => Record::Present(resolve_entries(a, b)),
+        (Record::Folder(a), Record::Folder(b)) => Record::Folder(resolve_folders(a, b)),
+        // One id for an account and a folder cannot happen with random ids; the account stays.
+        (Record::Present(entry), Record::Folder(_))
+        | (Record::Folder(_), Record::Present(entry)) => Record::Present(entry),
+    }
+}
+
+fn resolve_folders(first: Box<Folder>, second: Box<Folder>) -> Box<Folder> {
+    let first_wins = match first.updated_at.cmp(&second.updated_at) {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        // Arbitrary, but the same on every device.
+        Ordering::Equal => folder_digest(&first) >= folder_digest(&second),
+    };
+    if first_wins {
+        first
+    } else {
+        second
     }
 }
 
@@ -123,30 +166,87 @@ fn shared_highest_counter(first: &Entry, second: &Entry) -> Option<u64> {
     Some(counter(first)?.max(counter(second)?))
 }
 
-fn split(records: BTreeMap<[u8; 16], (EntryId, Record)>) -> (Vec<Entry>, Vec<Tombstone>) {
-    let mut entries = Vec::new();
-    let mut tombstones = Vec::new();
+fn split(
+    records: BTreeMap<[u8; 16], (EntryId, Record)>,
+) -> (Vec<Entry>, Vec<Folder>, Vec<Tombstone>) {
+    let (mut entries, mut folders, mut tombstones) = (Vec::new(), Vec::new(), Vec::new());
     for (id, record) in records.into_values() {
         match record {
             Record::Present(entry) => entries.push(*entry),
+            Record::Folder(folder) => folders.push(*folder),
             Record::Deleted(deleted_at) => tombstones.push(Tombstone { id, deleted_at }),
         }
     }
-    (entries, tombstones)
+    (entries, folders, tombstones)
 }
 
-/// Known entries keep their places; the others follow, oldest first.
-fn in_local_order(mut entries: Vec<Entry>, local_order: &[EntryId]) -> Vec<Entry> {
+/// If folders were moved into each other on two devices, the folder in the loop that was
+/// changed first is put at the top. Every device reaches the same result from the same
+/// folders, so nothing needs to be saved to agree.
+fn break_cycles(folders: &mut [Folder]) {
+    let parents: HashMap<EntryId, Option<EntryId>> = folders
+        .iter()
+        .map(|folder| (folder.id, folder.parent))
+        .collect();
+    let mut cut = HashSet::new();
+    for start in folders.iter().map(|folder| folder.id) {
+        if let Some(cycle) = cycle_from(start, &parents) {
+            let oldest = folders
+                .iter()
+                .filter(|folder| cycle.contains(&folder.id))
+                .min_by_key(|folder| (folder.updated_at, *folder.id.as_bytes()))
+                .map(|folder| folder.id);
+            cut.extend(oldest);
+        }
+    }
+    for folder in folders.iter_mut().filter(|folder| cut.contains(&folder.id)) {
+        folder.parent = None;
+    }
+}
+
+fn cycle_from(start: EntryId, parents: &HashMap<EntryId, Option<EntryId>>) -> Option<Vec<EntryId>> {
+    let mut path = vec![start];
+    let mut current = start;
+    while let Some(Some(parent)) = parents.get(&current) {
+        if let Some(at) = path.iter().position(|id| id == parent) {
+            return Some(path.split_off(at));
+        }
+        path.push(*parent);
+        current = *parent;
+    }
+    None
+}
+
+/// Records of unknown types cannot be merged; both copies' are kept, once each.
+pub(super) fn union(
+    mut local: Vec<ciborium::Value>,
+    remote: Vec<ciborium::Value>,
+) -> Vec<ciborium::Value> {
+    for item in remote {
+        if !local.contains(&item) {
+            local.push(item);
+        }
+    }
+    local
+}
+
+/// Known records keep their places; the others follow, oldest first.
+pub(super) fn in_local_order<T>(
+    mut entries: Vec<T>,
+    local_order: &[EntryId],
+    key: impl Fn(&T) -> (EntryId, i64),
+) -> Vec<T> {
     let places: HashMap<EntryId, usize> = local_order
         .iter()
         .enumerate()
         .map(|(place, id)| (*id, place))
         .collect();
     entries.sort_by_key(|entry| {
+        let (id, created_at) = key(entry);
         (
-            places.get(&entry.id).copied().unwrap_or(usize::MAX),
-            entry.created_at,
-            *entry.id.as_bytes(),
+            places.get(&id).copied().unwrap_or(usize::MAX),
+            created_at,
+            *id.as_bytes(),
         )
     });
     entries
@@ -172,6 +272,8 @@ fn merge_extra((first_saved, first): (i64, Extra), (second_saved, second): (i64,
 #[derive(PartialEq, Eq)]
 struct Summary {
     entries: HashSet<(EntryId, [u8; 32])>,
+    folders: HashSet<(EntryId, [u8; 32])>,
+    unknown_items: String,
     tombstones: HashSet<(EntryId, i64)>,
     extra: String,
 }
@@ -184,6 +286,12 @@ impl Summary {
                 .iter()
                 .map(|entry| (entry.id, digest(entry)))
                 .collect(),
+            folders: data
+                .folders
+                .iter()
+                .map(|folder| (folder.id, folder_digest(folder)))
+                .collect(),
+            unknown_items: format!("{:?}", data.unknown_items),
             tombstones: data
                 .tombstones
                 .iter()
@@ -217,9 +325,33 @@ fn digest(entry: &Entry) -> [u8; 32] {
         field(b"icon");
         field(icon.as_bytes());
     }
+    if let Some(folder) = entry.folder {
+        field(b"folder");
+        field(folder.as_bytes());
+    }
     field(&entry.created_at.to_le_bytes());
     field(&entry.updated_at.to_le_bytes());
     field(format!("{:?}", entry.extra).as_bytes());
+    hasher.finalize().into()
+}
+
+fn folder_digest(folder: &Folder) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    let mut field = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    };
+    field(folder.id.as_bytes());
+    field(folder.name.as_bytes());
+    field(folder.color.as_bytes());
+    field(folder.icon.as_bytes());
+    if let Some(parent) = folder.parent {
+        field(b"parent");
+        field(parent.as_bytes());
+    }
+    field(&folder.created_at.to_le_bytes());
+    field(&folder.updated_at.to_le_bytes());
+    field(format!("{:?}", folder.extra).as_bytes());
     hasher.finalize().into()
 }
 
@@ -246,6 +378,7 @@ mod tests {
             icon: None,
             tags: Vec::new(),
             notes: String::new(),
+            folder: None,
             created_at: i64::from(number),
             updated_at,
             extra: Extra::new(),
@@ -418,13 +551,14 @@ mod tests {
     fn sync_settings_stay_with_the_local_copy_and_are_not_a_difference() {
         let with = |location: &str| {
             let mut data = vault(vec![], &[]);
-            data.sync = Some(crate::vault::test_support::sync_state(location));
+            data.syncs
+                .push(crate::vault::test_support::sync_state(location));
             data
         };
         let merged = merge(with("here"), with("there"));
-        assert_eq!(merged.data.sync, with("here").sync);
+        assert_eq!(merged.data.syncs, with("here").syncs);
         assert_eq!(flags(&merged), (false, false));
-        assert_eq!(merge(vault(vec![], &[]), with("there")).data.sync, None);
+        assert_eq!(merge(vault(vec![], &[]), with("there")).data.syncs, vec![]);
     }
 
     #[test]
@@ -445,5 +579,147 @@ mod tests {
         let again = merge(merge(a(), b()).data, merge(b(), a()).data);
         assert_eq!(flags(&again), (false, false));
         assert_eq!(accounts(&again.data), accounts(&first));
+    }
+
+    fn folder(number: u8, name: &str, parent: Option<u8>, updated_at: i64) -> Folder {
+        Folder {
+            id: id(number),
+            name: name.into(),
+            color: "blue".into(),
+            icon: "briefcase".into(),
+            parent: parent.map(id),
+            created_at: i64::from(number),
+            updated_at,
+            extra: Extra::new(),
+        }
+    }
+
+    fn with_folders(mut data: VaultData, folders: Vec<Folder>) -> VaultData {
+        data.folders = folders;
+        data
+    }
+
+    fn folder_names(data: &VaultData) -> Vec<&str> {
+        let mut names: Vec<_> = data.folders.iter().map(|f| f.name.as_str()).collect();
+        names.sort_unstable();
+        names
+    }
+
+    #[test]
+    fn folders_made_on_both_devices_are_all_kept() {
+        let a = with_folders(vault(vec![], &[]), vec![folder(10, "Work", None, 5)]);
+        let b = with_folders(vault(vec![], &[]), vec![folder(11, "Home", None, 6)]);
+        let merged = merge(a, b);
+        assert_eq!(folder_names(&merged.data), ["Home", "Work"]);
+        assert_eq!(flags(&merged), (true, true));
+    }
+
+    #[test]
+    fn the_later_edit_of_a_folder_wins() {
+        let a = with_folders(vault(vec![], &[]), vec![folder(10, "Work", None, 5)]);
+        let b = with_folders(vault(vec![], &[]), vec![folder(10, "Job", None, 9)]);
+        assert_eq!(folder_names(&merge(a, b).data), ["Job"]);
+    }
+
+    #[test]
+    fn a_folder_deleted_after_its_last_edit_stays_deleted() {
+        let a = with_folders(vault(vec![], &[]), vec![folder(10, "Work", None, 5)]);
+        let b = vault(vec![], &[(10, 8)]);
+        let merged = merge(a, b);
+        assert_eq!(folder_names(&merged.data), Vec::<&str>::new());
+        assert_eq!(merged.data.tombstones.len(), 1);
+    }
+
+    #[test]
+    fn a_folder_edited_after_it_was_deleted_elsewhere_comes_back() {
+        let a = with_folders(vault(vec![], &[]), vec![folder(10, "Work", None, 9)]);
+        let b = vault(vec![], &[(10, 8)]);
+        let merged = merge(a, b);
+        assert_eq!(folder_names(&merged.data), ["Work"]);
+        assert_eq!(merged.data.tombstones, vec![]);
+    }
+
+    #[test]
+    fn moving_an_account_on_one_device_reaches_the_other() {
+        let mut moved = entry(1, "a", 20);
+        moved.folder = Some(id(10));
+        let folders = || vec![folder(10, "Work", None, 5)];
+        let a = with_folders(vault(vec![entry(1, "a", 10)], &[]), folders());
+        let b = with_folders(vault(vec![moved], &[]), folders());
+        let merged = merge(a, b);
+        assert_eq!(merged.data.entries[0].folder, Some(id(10)));
+        assert_eq!(flags(&merged), (true, false));
+    }
+
+    #[test]
+    fn an_account_whose_folder_was_deleted_elsewhere_is_kept_and_left_where_it_points() {
+        let mut inside = entry(1, "a", 10);
+        inside.folder = Some(id(10));
+        let a = with_folders(vault(vec![inside], &[]), vec![folder(10, "Work", None, 5)]);
+        let b = vault(vec![], &[(10, 8)]);
+        let merged = merge(a, b);
+        assert_eq!(accounts(&merged.data), ["a"]);
+        assert_eq!(folder_names(&merged.data), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn folders_moved_into_each_other_are_untangled_the_same_way_on_every_device() {
+        // One device put 10 inside 11, the other 11 inside 10; 10 was changed first.
+        let a = with_folders(
+            vault(vec![], &[]),
+            vec![folder(10, "A", Some(11), 5), folder(11, "B", None, 3)],
+        );
+        let b = with_folders(
+            vault(vec![], &[]),
+            vec![folder(10, "A", None, 4), folder(11, "B", Some(10), 6)],
+        );
+        let parents = |data: &VaultData| {
+            let mut found: Vec<_> = data.folders.iter().map(|f| (f.id, f.parent)).collect();
+            found.sort();
+            found
+        };
+
+        let one = merge(a, b).data;
+        let a = with_folders(
+            vault(vec![], &[]),
+            vec![folder(10, "A", Some(11), 5), folder(11, "B", None, 3)],
+        );
+        let b = with_folders(
+            vault(vec![], &[]),
+            vec![folder(10, "A", None, 4), folder(11, "B", Some(10), 6)],
+        );
+        let other = merge(b, a).data;
+
+        assert_eq!(parents(&one), parents(&other));
+        assert!(one.folders.iter().any(|f| f.parent.is_none()));
+    }
+
+    #[test]
+    fn records_of_unknown_types_from_both_copies_are_kept_once_each() {
+        let odd = |name: &str| ciborium::Value::Text(name.into());
+        let mut a = vault(vec![], &[]);
+        a.unknown_items = vec![odd("x"), odd("y")];
+        let mut b = vault(vec![], &[]);
+        b.unknown_items = vec![odd("y"), odd("z")];
+        assert_eq!(
+            merge(a, b).data.unknown_items,
+            vec![odd("x"), odd("y"), odd("z")]
+        );
+    }
+
+    #[test]
+    fn folder_order_stays_per_device() {
+        let a = with_folders(
+            vault(vec![], &[]),
+            vec![folder(11, "B", None, 5), folder(10, "A", None, 5)],
+        );
+        let b = with_folders(
+            vault(vec![], &[]),
+            vec![folder(10, "A", None, 5), folder(11, "B", None, 5)],
+        );
+        let merged = merge(a, b);
+        let order: Vec<_> = merged.data.folders.iter().map(|f| f.id).collect();
+        assert_eq!(order, vec![id(11), id(10)]);
+        assert_eq!(flags(&merged), (false, false));
     }
 }

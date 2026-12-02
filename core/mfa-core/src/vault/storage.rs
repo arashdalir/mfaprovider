@@ -25,11 +25,21 @@ pub trait Storage {
     /// # Errors
     /// If the bytes could not be stored; the previous bytes must then still be intact.
     fn write(&mut self, bytes: &[u8]) -> Result<(), StorageError>;
+
+    /// Keeps a copy of what is stored now under `label`, unless one with that label is already
+    /// kept (the oldest copy is the one worth having). The vault asks for this once, right
+    /// before the first save of a vault that was read in an older format (ADR-0030). Nothing
+    /// stored is not an error.
+    ///
+    /// # Errors
+    /// If the copy could not be made; the vault then does not save.
+    fn keep_copy(&mut self, label: &str) -> Result<(), StorageError>;
 }
 
 #[derive(Default)]
 struct MemoryState {
     bytes: Option<Vec<u8>>,
+    copies: Vec<(String, Vec<u8>)>,
     failing: bool,
 }
 
@@ -54,6 +64,12 @@ impl MemoryStorage {
         self.state().bytes.clone()
     }
 
+    /// The copies the vault asked to keep, with their labels.
+    #[must_use]
+    pub fn copies(&self) -> Vec<(String, Vec<u8>)> {
+        self.state().copies.clone()
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, MemoryState> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -70,6 +86,19 @@ impl Storage for MemoryStorage {
             return Err(StorageError::new("simulated write failure"));
         }
         state.bytes = Some(bytes.to_vec());
+        Ok(())
+    }
+
+    fn keep_copy(&mut self, label: &str) -> Result<(), StorageError> {
+        let mut state = self.state();
+        if state.failing {
+            return Err(StorageError::new("simulated write failure"));
+        }
+        if let Some(bytes) = state.bytes.clone() {
+            if !state.copies.iter().any(|(kept, _)| kept == label) {
+                state.copies.push((label.to_owned(), bytes));
+            }
+        }
         Ok(())
     }
 }

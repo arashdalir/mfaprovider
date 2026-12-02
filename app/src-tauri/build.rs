@@ -23,6 +23,14 @@ const COMMANDS: &[&str] = &[
     "add_entry",
     "edit_entry",
     "delete_entry",
+    "app_version",
+    "open_project_page",
+    "list_folders",
+    "add_folder",
+    "edit_folder",
+    "delete_folder",
+    "place_folder",
+    "put_entry_in_folder",
     "move_entry",
     "advance_counter",
     "reveal_secret",
@@ -47,6 +55,8 @@ const COMMANDS: &[&str] = &[
     "sync_now",
     "sync_reveal_secret",
     "sync_turn_off",
+    "sync_rename",
+    "sync_set_default",
 ];
 
 fn main() {

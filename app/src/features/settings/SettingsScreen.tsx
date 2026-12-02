@@ -147,6 +147,15 @@ export function SettingsScreen({
         />
         <Label htmlFor="hide-codes">Hide codes until I press Show</Label>
       </div>
+      <div className="flex items-center gap-2">
+        <input
+          id="two-columns"
+          type="checkbox"
+          checked={settings.twoColumns}
+          onChange={(event) => void update({ ...settings, twoColumns: event.target.checked })}
+        />
+        <Label htmlFor="two-columns">Show cards two to a row (try-out)</Label>
+      </div>
       {biometrics?.available && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">

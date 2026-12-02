@@ -1,9 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiContext } from "@/ipc/api-context";
 import type { EntryView } from "@/ipc/client";
+import { goBack } from "@/lib/back-stack";
 import { fakeApi } from "@/test/fake-api";
 
 import { OpenVault } from "./OpenVault";
@@ -16,6 +17,7 @@ const entry: EntryView = {
   icon: null,
   tags: [],
   notes: "",
+  folder_id: null,
   params: {},
   created_at_ms: 0,
   updated_at_ms: 0,
@@ -33,6 +35,13 @@ function open(onLock = vi.fn()) {
     </ApiContext.Provider>,
   );
   return { api, onLock };
+}
+
+/** The features live in the side menu: open it and pick one. */
+async function chooseFromMenu(name: string) {
+  await userEvent.click(await screen.findByRole("button", { name: "Menu" }));
+  const menu = await screen.findByRole("navigation", { name: "Menu" });
+  await userEvent.click(within(menu).getByRole("button", { name }));
 }
 
 describe("OpenVault", () => {
@@ -76,7 +85,7 @@ describe("OpenVault settings", () => {
 
   it("opens and closes the settings screen", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await chooseFromMenu("Settings");
     expect(screen.getByRole("region", { name: "Settings" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByText(/GitHub/)).toBeInTheDocument();
@@ -108,7 +117,7 @@ describe("OpenVault back navigation", () => {
 
   it("leaves Settings with the system back", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await chooseFromMenu("Settings");
     await act(systemBack);
     expect(await screen.findByText(/GitHub/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
@@ -124,27 +133,65 @@ describe("OpenVault back navigation", () => {
 describe("OpenVault sync", () => {
   it("opens the sync screen and leaves it with Back", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Sync" }));
+    await chooseFromMenu("Sync");
     expect(await screen.findByRole("region", { name: "Sync" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByText(/GitHub/)).toBeInTheDocument();
-  });
-
-  it("is not offered on a phone, which cannot choose the sync file yet", async () => {
-    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 16)");
-    open();
-    await screen.findByText(/GitHub/);
-    expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
-    vi.restoreAllMocks();
   });
 });
 
 describe("OpenVault import", () => {
   it("opens the import screen and returns to the list", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Import" }));
+    await chooseFromMenu("Import");
     expect(await screen.findByRole("region", { name: "Import" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByText(/GitHub/)).toBeInTheDocument();
+  });
+});
+
+describe("OpenVault side menu", () => {
+  it("keeps Lock at the top of the app, outside the menu", async () => {
+    open();
+    await screen.findByText(/GitHub/);
+    await userEvent.click(screen.getByRole("button", { name: "Menu" }));
+    const menu = await screen.findByRole("navigation", { name: "Menu" });
+    expect(within(menu).queryByRole("button", { name: "Lock" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lock" })).toBeInTheDocument();
+  });
+
+  it("lists the features", async () => {
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Menu" }));
+    const menu = await screen.findByRole("navigation", { name: "Menu" });
+    const names = within(menu).getAllByRole("button").map((button) => button.textContent);
+    expect(names).toEqual(["Import", "Sync", "Settings", "About"]);
+  });
+
+  it("closes with Escape, the back button and a tap outside", async () => {
+    open();
+    for (const close of [
+      () => userEvent.keyboard("{Escape}"),
+      () => userEvent.click(screen.getByRole("button", { name: "Close menu" })),
+      () => act(() => goBack()),
+    ]) {
+      await userEvent.click(await screen.findByRole("button", { name: "Menu" }));
+      await screen.findByRole("navigation", { name: "Menu" });
+      await close();
+      await waitFor(() =>
+        expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument(),
+      );
+    }
+  });
+
+  it("opens About, with the version and a link that expects the browser to cover the app", async () => {
+    const { api } = open();
+    await chooseFromMenu("About");
+    expect(await screen.findByText("1.2.3")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Project on GitHub" }));
+
+    expect(api.expectSystemScreen).toHaveBeenCalled();
+    expect(api.openProjectPage).toHaveBeenCalled();
   });
 });

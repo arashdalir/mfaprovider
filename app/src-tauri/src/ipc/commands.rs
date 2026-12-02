@@ -18,7 +18,9 @@ use super::dto::{
     SyncJoinPreview, SyncRoundView, SyncStatusView, VaultStatus,
 };
 use super::error::{IpcError, IpcErrorCode};
+use super::folder_service::{FolderChangesRequest, FolderView, NewFolderRequest};
 use super::service::{VaultService, decode_base64_file};
+use super::sync_file::DocumentAccess;
 use crate::platform::{OsRng, SystemClock, tuned_kdf_params};
 use crate::sync_dialog;
 
@@ -27,11 +29,16 @@ pub type Service = VaultService<FileStorage, SystemClock, OsRng>;
 pub struct AppState(Mutex<Service>);
 
 impl AppState {
-    pub fn new(vault_path: std::path::PathBuf, biometrics: Box<dyn BiometricProvider>) -> Self {
+    pub fn new(
+        vault_path: std::path::PathBuf,
+        biometrics: Box<dyn BiometricProvider>,
+        documents: Box<dyn DocumentAccess>,
+    ) -> Self {
         let settings = FileSettings::new(vault_path.with_file_name("device.json"));
         let service =
             VaultService::new(FileStorage::new(vault_path), SystemClock::default(), OsRng)
-                .with_biometrics(biometrics, Box::new(settings));
+                .with_biometrics(biometrics, Box::new(settings))
+                .with_documents(documents);
         Self(Mutex::new(service))
     }
 
@@ -173,6 +180,72 @@ pub async fn delete_entry(state: State<'_, AppState>, id: String) -> Result<(), 
     state.service().delete_entry(&id)
 }
 
+/// The project's page. The page never supplies a link: only this one can be opened.
+const PROJECT_URL: &str = "https://github.com/arashdalir/mfaprovider";
+
+#[tauri::command]
+pub async fn app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Opens the project's page in the system's browser.
+#[tauri::command]
+pub async fn open_project_page(app: tauri::AppHandle) -> Result<(), IpcError> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(PROJECT_URL, None::<&str>)
+        .map_err(|_| IpcError::invalid_input("the link could not be opened"))
+}
+
+#[tauri::command]
+pub async fn list_folders(state: State<'_, AppState>) -> Result<Vec<FolderView>, IpcError> {
+    state.service().list_folders()
+}
+
+#[tauri::command]
+pub async fn add_folder(
+    state: State<'_, AppState>,
+    request: NewFolderRequest,
+) -> Result<String, IpcError> {
+    state.service().add_folder(request)
+}
+
+#[tauri::command]
+pub async fn edit_folder(
+    state: State<'_, AppState>,
+    id: String,
+    request: FolderChangesRequest,
+) -> Result<(), IpcError> {
+    state.service().edit_folder(&id, request)
+}
+
+/// Never deletes an account: what was inside is left outside any folder.
+#[tauri::command]
+pub async fn delete_folder(state: State<'_, AppState>, id: String) -> Result<(), IpcError> {
+    state.service().delete_folder(&id)
+}
+
+/// Keeps a folder in the file of a sync target, or on this device only with no target.
+#[tauri::command]
+pub async fn place_folder(
+    state: State<'_, AppState>,
+    id: String,
+    target: Option<String>,
+) -> Result<(), IpcError> {
+    state.service().place_folder(&id, target.as_deref())
+}
+
+#[tauri::command]
+pub async fn put_entry_in_folder(
+    state: State<'_, AppState>,
+    entry_id: String,
+    folder_id: Option<String>,
+) -> Result<(), IpcError> {
+    state
+        .service()
+        .put_entry_in_folder(&entry_id, folder_id.as_deref())
+}
+
 #[tauri::command]
 pub async fn move_entry(
     state: State<'_, AppState>,
@@ -309,7 +382,7 @@ pub async fn choose_sync_file(
     let Some(file) = sync_dialog::pick(&window, purpose).await else {
         return Ok(None);
     };
-    let shown = file.display().to_string();
+    let shown = file.shown();
     state.service().sync_file_chosen(file)?;
     Ok(Some(shown))
 }
@@ -358,17 +431,38 @@ pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncRoundView, IpcEr
 #[tauri::command]
 pub async fn sync_reveal_secret(
     state: State<'_, AppState>,
+    target: String,
     device_password: String,
 ) -> Result<RevealedSyncSecret, IpcError> {
     let device_password = Zeroizing::new(device_password);
-    state.service().sync_reveal_secret(&device_password)
+    state
+        .service()
+        .sync_reveal_secret(&target, &device_password)
 }
 
 #[tauri::command]
 pub async fn sync_turn_off(
     state: State<'_, AppState>,
+    target: String,
     device_password: String,
+    keep_records: bool,
 ) -> Result<(), IpcError> {
     let device_password = Zeroizing::new(device_password);
-    state.service().sync_turn_off(&device_password)
+    state
+        .service()
+        .sync_turn_off(&target, &device_password, keep_records)
+}
+
+#[tauri::command]
+pub async fn sync_rename(
+    state: State<'_, AppState>,
+    target: String,
+    name: String,
+) -> Result<(), IpcError> {
+    state.service().sync_rename(&target, &name)
+}
+
+#[tauri::command]
+pub async fn sync_set_default(state: State<'_, AppState>, target: String) -> Result<(), IpcError> {
+    state.service().sync_set_default(&target)
 }

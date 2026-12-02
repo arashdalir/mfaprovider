@@ -31,6 +31,11 @@ const MESSAGES: Record<IpcErrorCode, string> = {
   corrupt_vault: "The vault file is damaged or from a newer version.",
 };
 
+/** User-facing text for a failure code the core reported. */
+export function describeCode(code: IpcErrorCode): string {
+  return MESSAGES[code];
+}
+
 /** User-facing text for any failure from the core; never includes secrets. */
 export function describeError(error: unknown): string {
   if (error instanceof IpcCallError) {

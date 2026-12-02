@@ -8,7 +8,10 @@ import type { DraftView } from "./generated/DraftView";
 import type { DuplicateView } from "./generated/DuplicateView";
 import type { EntryChangesRequest } from "./generated/EntryChangesRequest";
 import type { EntryView } from "./generated/EntryView";
+import type { FolderChangesRequest } from "./generated/FolderChangesRequest";
+import type { FolderView } from "./generated/FolderView";
 import type { ImportChoice } from "./generated/ImportChoice";
+import type { NewFolderRequest } from "./generated/NewFolderRequest";
 import type { ImportDecision } from "./generated/ImportDecision";
 import type { ImportFormatView } from "./generated/ImportFormatView";
 import type { ImportItemView } from "./generated/ImportItemView";
@@ -102,9 +105,13 @@ export const ipc = {
   syncFinishJoin: () => call<void>("sync_finish_join"),
   syncCancel: () => call<void>("sync_cancel"),
   syncNow: () => call<SyncRoundView>("sync_now"),
-  syncRevealSecret: (devicePassword: string) =>
-    call<RevealedSyncSecret>("sync_reveal_secret", { devicePassword }),
-  syncTurnOff: (devicePassword: string) => call<void>("sync_turn_off", { devicePassword }),
+  syncRevealSecret: (target: string, devicePassword: string) =>
+    call<RevealedSyncSecret>("sync_reveal_secret", { target, devicePassword }),
+  /** Forgets one sync target; its accounts stay on this device, or go with `keepRecords` false. */
+  syncTurnOff: (target: string, devicePassword: string, keepRecords: boolean) =>
+    call<void>("sync_turn_off", { target, devicePassword, keepRecords }),
+  syncRename: (target: string, name: string) => call<void>("sync_rename", { target, name }),
+  syncSetDefault: (target: string) => call<void>("sync_set_default", { target }),
   recordActivity: () => call<void>("record_activity"),
   setIdleLock: (seconds: number | null) => call<void>("set_idle_lock", { seconds }),
   listEntries: () => call<EntryView[]>("list_entries"),
@@ -112,6 +119,17 @@ export const ipc = {
   editEntry: (id: string, request: EntryChangesRequest) =>
     call<void>("edit_entry", { id, request }),
   deleteEntry: (id: string) => call<void>("delete_entry", { id }),
+  appVersion: () => call<string>("app_version"),
+  openProjectPage: () => call<void>("open_project_page"),
+  listFolders: () => call<FolderView[]>("list_folders"),
+  addFolder: (request: NewFolderRequest) => call<string>("add_folder", { request }),
+  editFolder: (id: string, request: FolderChangesRequest) =>
+    call<void>("edit_folder", { id, request }),
+  deleteFolder: (id: string) => call<void>("delete_folder", { id }),
+  /** Keeps a folder in a sync target's file, or on this device only with null. */
+  placeFolder: (id: string, target: string | null) => call<void>("place_folder", { id, target }),
+  putEntryInFolder: (entryId: string, folderId: string | null) =>
+    call<void>("put_entry_in_folder", { entryId, folderId }),
   moveEntry: (id: string, position: number) => call<void>("move_entry", { id, position }),
   advanceCounter: (id: string) => call<void>("advance_counter", { id }),
   revealSecret: (id: string, password: string) =>

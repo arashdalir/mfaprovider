@@ -19,7 +19,10 @@ describe("parseSettings", () => {
       idleLockMinutes: 15,
       clipboardClearSeconds: 60,
       hideCodes: false,
+      twoColumns: false,
     });
+    expect(parseSettings({ twoColumns: true }).twoColumns).toBe(true);
+    expect(parseSettings({ twoColumns: "yes" }).twoColumns).toBe(false);
     expect(parseSettings({}).hideCodes).toBe(true);
     expect(parseSettings({ hideCodes: "no" }).hideCodes).toBe(true);
     expect(parseSettings({ idleLockMinutes: null, clipboardClearSeconds: 10 }).idleLockMinutes).toBeNull();
@@ -40,8 +43,9 @@ describe("storage", () => {
   });
 
   it("round-trips, including 'never lock'", () => {
-    saveSettings({ idleLockMinutes: null, clipboardClearSeconds: 120, hideCodes: false });
-    expect(loadSettings()).toEqual({ idleLockMinutes: null, clipboardClearSeconds: 120, hideCodes: false });
+    const chosen = { idleLockMinutes: null, clipboardClearSeconds: 120, hideCodes: false, twoColumns: true };
+    saveSettings(chosen);
+    expect(loadSettings()).toEqual(chosen);
   });
 
   it("survives corrupt JSON and storage that throws", () => {

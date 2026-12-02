@@ -6,6 +6,9 @@ version = 2
 yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is pulled in by the Linux-only gtk-rs 0.18 bindings inside Tauri; unfixable here, build-time proc-macro only. Revisit when Tauri moves to gtk 0.20+." },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant is pulled in by zbus, which tauri-plugin-opener uses only on Linux (D-Bus) to open the project link (ADR-0033). An unmaintained notice, not a vulnerability; not built for Windows or Android. Revisit when zbus moves on." },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: same chain and reason as RUSTSEC-2026-0370." },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: same chain and reason as RUSTSEC-2026-0370." },
 ]
 
 [licenses]

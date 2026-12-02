@@ -4,13 +4,18 @@ export interface Settings {
   clipboardClearSeconds: number;
   /** Codes stay masked until the user presses Show. */
   hideCodes: boolean;
+  /** Cards two to a row, each half as wide (a try-out the user can switch off). */
+  twoColumns: boolean;
 }
 
 export const IDLE_LOCK_OPTIONS: (number | null)[] = [1, 5, 15, 30, null];
 export const CLIPBOARD_CLEAR_OPTIONS = [10, 30, 60, 120];
 
-export const DEFAULT_SETTINGS: Settings = { idleLockMinutes: 5, clipboardClearSeconds: 30,
+export const DEFAULT_SETTINGS: Settings = {
+  idleLockMinutes: 5,
+  clipboardClearSeconds: 30,
   hideCodes: true,
+  twoColumns: false,
 };
 
 const STORAGE_KEY = "mfa-settings";
@@ -26,6 +31,7 @@ export function parseSettings(raw: unknown): Settings {
       ? clipboard
       : DEFAULT_SETTINGS.clipboardClearSeconds,
     hideCodes: typeof candidate.hideCodes === "boolean" ? candidate.hideCodes : DEFAULT_SETTINGS.hideCodes,
+    twoColumns: typeof candidate.twoColumns === "boolean" ? candidate.twoColumns : DEFAULT_SETTINGS.twoColumns,
   };
 }
 

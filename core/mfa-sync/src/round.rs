@@ -1,5 +1,5 @@
 use mfa_core::vault::{
-    Clock, KdfParams, ProviderConfig, Rng, Storage, SyncError, SyncStep, VaultSession,
+    Clock, KdfParams, ProviderConfig, Rng, Storage, SyncError, SyncId, SyncStep, VaultSession,
 };
 use thiserror::Error;
 
@@ -34,15 +34,18 @@ pub enum RoundError {
     Sync(#[from] SyncError),
 }
 
-/// Reads the file, merges it into the vault, and writes it if it lacks something.
+/// Reads the file of `target`, merges it into the vault, and writes it if it lacks something.
 ///
 /// # Errors
 /// See [`RoundError`]. A file that cannot be opened is never overwritten.
 pub fn sync_round<S: Storage, C: Clock, R: Rng>(
     session: &mut VaultSession<S, C, R>,
+    target: SyncId,
     provider: &mut (impl StorageProvider + ?Sized),
 ) -> Result<RoundOutcome, RoundError> {
-    run(session, provider, VaultSession::sync)
+    run(session, provider, |session, file| {
+        session.sync(target, file)
+    })
 }
 
 /// A sync round that also locks the file with a new sync password.
@@ -51,13 +54,14 @@ pub fn sync_round<S: Storage, C: Clock, R: Rng>(
 /// As [`sync_round`] and [`VaultSession::change_sync_password`].
 pub fn change_password_round<S: Storage, C: Clock, R: Rng>(
     session: &mut VaultSession<S, C, R>,
+    target: SyncId,
     provider: &mut (impl StorageProvider + ?Sized),
     device_password: &str,
     new_password: &str,
     kdf: KdfParams,
 ) -> Result<RoundOutcome, RoundError> {
     run(session, provider, |session, file| {
-        session.change_sync_password(device_password, file, new_password, kdf)
+        session.change_sync_password(target, device_password, file, new_password, kdf)
     })
 }
 
@@ -70,12 +74,13 @@ pub fn change_password_round<S: Storage, C: Clock, R: Rng>(
 /// using the old place.
 pub fn move_round<S: Storage, C: Clock, R: Rng>(
     session: &mut VaultSession<S, C, R>,
+    target: SyncId,
     from: &mut (impl StorageProvider + ?Sized),
     to: &mut (impl StorageProvider + ?Sized),
     device_password: &str,
     new_place: ProviderConfig,
 ) -> Result<(), RoundError> {
-    let pending = session.prepare_move(device_password, new_place)?;
+    let pending = session.prepare_move(target, device_password, new_place)?;
     if to.read()?.is_none() {
         let original = from.read()?.ok_or(RoundError::Missing)?;
         to.create(&original.bytes)?;

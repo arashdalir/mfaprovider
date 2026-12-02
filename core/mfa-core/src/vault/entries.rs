@@ -21,6 +21,18 @@ pub enum EntryError {
     InvalidParams(#[from] ParamError),
     #[error("the secret is empty")]
     EmptySecret,
+    #[error("no folder with id {0}")]
+    NoFolder(EntryId),
+    #[error("a folder name is 1 to 64 characters, without control characters")]
+    BadFolderName,
+    #[error("a folder colour or icon is a short lowercase name")]
+    BadFolderLook,
+    #[error("a folder cannot be inside itself")]
+    FolderCycle,
+    #[error("only a folder at the top level can be moved to another sync target")]
+    NotTopLevel,
+    #[error("there is no such sync target")]
+    NoSuchTarget,
     #[error("position {position} is outside a list of {len} entries")]
     PositionOutOfRange { position: usize, len: usize },
     #[error("entry {0} is not counter-based")]
@@ -103,6 +115,7 @@ impl VaultData {
             icon: new.icon,
             tags: clean_tags(new.tags),
             notes: new.notes,
+            folder: None,
             created_at: now_ms,
             updated_at: now_ms,
             extra: Extra::new(),
@@ -305,7 +318,7 @@ impl VaultData {
         tags
     }
 
-    fn position_of(&self, id: EntryId) -> Result<usize, EntryError> {
+    pub(super) fn position_of(&self, id: EntryId) -> Result<usize, EntryError> {
         self.entries
             .iter()
             .position(|entry| entry.id == id)

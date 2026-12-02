@@ -24,6 +24,14 @@
     "allow-add-entry",
     "allow-edit-entry",
     "allow-delete-entry",
+    "allow-app-version",
+    "allow-open-project-page",
+    "allow-list-folders",
+    "allow-add-folder",
+    "allow-edit-folder",
+    "allow-delete-folder",
+    "allow-place-folder",
+    "allow-put-entry-in-folder",
     "allow-move-entry",
     "allow-advance-counter",
     "allow-reveal-secret",
@@ -47,6 +55,8 @@
     "allow-sync-cancel",
     "allow-sync-now",
     "allow-sync-reveal-secret",
-    "allow-sync-turn-off"
+    "allow-sync-turn-off",
+    "allow-sync-rename",
+    "allow-sync-set-default"
   ]
 }

@@ -10,8 +10,9 @@ use super::codes::EntryCode;
 use super::container::{self, OpenedVault, VAULT_KEY_LENGTH};
 use super::entries::{EntryChanges, EntryError, ImportOp, NewEntry};
 use super::error::VaultError;
+use super::folders::{FolderChanges, NewFolder};
 use super::kdf::KdfParams;
-use super::model::{EntryId, VaultData};
+use super::model::{EntryId, Placement, VaultData};
 use super::rng::Rng;
 use super::storage::{Storage, StorageError};
 use crate::otp::OtpRegistry;
@@ -239,10 +240,18 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         &mut self,
         change: impl FnOnce(&mut VaultData) -> Result<T, EntryError>,
     ) -> Result<T, SessionError> {
+        self.try_edit_drawing(|data, _| change(data))
+    }
+
+    /// As [`VaultSession::try_edit`], for a change that draws random ids.
+    fn try_edit_drawing<T>(
+        &mut self,
+        change: impl FnOnce(&mut VaultData, &mut R) -> Result<T, EntryError>,
+    ) -> Result<T, SessionError> {
         self.enforce_idle_timeout();
         let (now_unix, now_monotonic) = (self.clock.unix_ms(), self.clock.monotonic_ms());
         let unlocked = self.unlocked.as_mut().ok_or(SessionError::Locked)?;
-        let result = change(&mut unlocked.data)?;
+        let result = change(&mut unlocked.data, &mut self.rng)?;
         unlocked.data.updated_at = now_unix;
         unlocked.last_activity_ms = now_monotonic;
         unlocked.dirty = true;
@@ -300,6 +309,49 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     pub fn delete_entry(&mut self, id: EntryId) -> Result<(), SessionError> {
         let now = self.clock.unix_ms();
         self.try_edit(|data| data.delete_entry(id, now))
+    }
+
+    /// Makes a folder under a fresh random id and saves.
+    ///
+    /// # Errors
+    /// As [`VaultData::add_folder`], plus those of [`VaultSession::edit`].
+    pub fn add_folder(&mut self, new: NewFolder) -> Result<EntryId, SessionError> {
+        let id = EntryId::random(&mut self.rng);
+        let now = self.clock.unix_ms();
+        self.try_edit(|data| data.add_folder(id, new, now))?;
+        Ok(id)
+    }
+
+    /// # Errors
+    /// As [`VaultData::edit_folder`], plus those of [`VaultSession::edit`].
+    pub fn edit_folder(&mut self, id: EntryId, changes: FolderChanges) -> Result<(), SessionError> {
+        let now = self.clock.unix_ms();
+        self.try_edit(|data| data.edit_folder(id, changes, now))
+    }
+
+    /// # Errors
+    /// As [`VaultData::delete_folder`], plus those of [`VaultSession::edit`].
+    pub fn delete_folder(&mut self, id: EntryId) -> Result<(), SessionError> {
+        let now = self.clock.unix_ms();
+        self.try_edit(|data| data.delete_folder(id, now))
+    }
+
+    /// # Errors
+    /// As [`VaultData::place_folder`], plus those of [`VaultSession::edit`].
+    pub fn place_folder(&mut self, id: EntryId, to: Placement) -> Result<(), SessionError> {
+        let now = self.clock.unix_ms();
+        self.try_edit_drawing(|data, rng| data.place_folder(id, to, now, rng))
+    }
+
+    /// # Errors
+    /// As [`VaultData::put_entry_in_folder`], plus those of [`VaultSession::edit`].
+    pub fn put_entry_in_folder(
+        &mut self,
+        id: EntryId,
+        folder: Option<EntryId>,
+    ) -> Result<(), SessionError> {
+        let now = self.clock.unix_ms();
+        self.try_edit(|data| data.put_entry_in_folder(id, folder, now))
     }
 
     /// # Errors
@@ -385,14 +437,26 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         let file = self.storage.read()?.ok_or(SessionError::NoVault)?;
         container::open(current, &file)?;
         let (vault, rekeyed) = container::create(new, &unlocked.data, kdf, &mut self.rng)?;
+        Self::keep_old_copy(unlocked, &mut self.storage)?;
         self.storage.write(&rekeyed)?;
         unlocked.vault = vault;
         unlocked.dirty = false;
         Ok(())
     }
 
+    /// Before the first save of a vault that was read in an older format, the old file is kept
+    /// beside it. If that fails nothing is saved.
+    fn keep_old_copy(unlocked: &mut Unlocked, storage: &mut S) -> Result<(), SessionError> {
+        if let Some(version) = unlocked.vault.upgraded_from() {
+            storage.keep_copy(&format!("v{version}"))?;
+            unlocked.vault.forget_upgrade();
+        }
+        Ok(())
+    }
+
     fn persist(unlocked: &mut Unlocked, storage: &mut S, rng: &mut R) -> Result<(), SessionError> {
         let file = unlocked.vault.save(&unlocked.data, rng)?;
+        Self::keep_old_copy(unlocked, storage)?;
         storage.write(&file)?;
         unlocked.dirty = false;
         Ok(())
@@ -448,6 +512,66 @@ mod tests {
 
     fn entry_count(session: &mut TestSession) -> usize {
         session.data().unwrap().entries.len()
+    }
+
+    /// A file written by version 1 of the app (never changed; see `container` tests). Its
+    /// password is the one the container tests use.
+    const V1_FILE: &[u8] = include_bytes!("../../tests/golden/vault-v1.bin");
+    const V1_PASSWORD: &str = "correct horse battery staple";
+
+    fn over_a_v1_file() -> (TestSession, MemoryStorage) {
+        let (mut storage, clock) = (MemoryStorage::new(), FakeClock::new());
+        storage.write(V1_FILE).unwrap();
+        let mut session = session_over(&storage, &clock, LockPolicy::default());
+        session.unlock(V1_PASSWORD).unwrap();
+        (session, storage)
+    }
+
+    #[test]
+    fn opening_a_version_1_vault_changes_nothing_on_disk() {
+        let (_, storage) = over_a_v1_file();
+        assert_eq!(storage.bytes(), Some(V1_FILE.to_vec()));
+        assert_eq!(storage.copies(), vec![]);
+    }
+
+    #[test]
+    fn the_first_save_of_a_version_1_vault_keeps_the_old_file_once() {
+        let (mut session, storage) = over_a_v1_file();
+
+        session.edit(|data| data.updated_at += 1).unwrap();
+        session.edit(|data| data.updated_at += 1).unwrap();
+
+        assert_ne!(storage.bytes(), Some(V1_FILE.to_vec()));
+        assert_eq!(storage.copies(), vec![("v1".to_owned(), V1_FILE.to_vec())]);
+    }
+
+    #[test]
+    fn a_vault_already_in_the_current_format_keeps_no_copy() {
+        let (mut session, storage, _) = created(LockPolicy::default());
+        session.edit(|data| data.updated_at += 1).unwrap();
+        assert_eq!(storage.copies(), vec![]);
+    }
+
+    #[test]
+    fn changing_the_password_of_a_version_1_vault_keeps_the_old_file_too() {
+        let (mut session, storage) = over_a_v1_file();
+
+        session
+            .change_password(V1_PASSWORD, "a much longer new password 123", kdf())
+            .unwrap();
+
+        assert_eq!(storage.copies(), vec![("v1".to_owned(), V1_FILE.to_vec())]);
+    }
+
+    #[test]
+    fn if_the_old_file_cannot_be_kept_nothing_is_saved() {
+        let (mut session, storage) = over_a_v1_file();
+        storage.set_failing(true);
+
+        assert!(session.edit(|data| data.updated_at += 1).is_err());
+
+        storage.set_failing(false);
+        assert_eq!(storage.bytes(), Some(V1_FILE.to_vec()));
     }
 
     #[test]

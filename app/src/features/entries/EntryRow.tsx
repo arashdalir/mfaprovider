@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { CARD_CLASS, CARD_TITLE_CLASS, COMPACT_CARD_CLASS, ItemBadge } from "@/components/ItemCard";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/context-menu";
 import type { EntryView } from "@/ipc/client";
 
+import type { GripHandlers } from "./drag";
 import type { StartWith } from "./EntryForm";
 import { formatCode } from "./format";
 
@@ -31,8 +33,12 @@ function useReveal() {
 
 export interface EntryRowProps {
   entry: EntryView;
+  /** The folder the account is in, named in search results where folders are not shown. */
+  folderName?: string;
   /** When true the code stays masked until the user presses Show. */
   hideCodes: boolean;
+  /** A half-width card: the code sits on its own line and the order arrows are left out. */
+  compact?: boolean;
   onCopy: (code: string) => void;
   onNextCode: () => void;
   /** Opens the account's editor, optionally at one of its actions. */
@@ -40,38 +46,83 @@ export interface EntryRowProps {
   /** Absent while the list is filtered, when moving would be ambiguous. */
   onMoveUp?: () => void;
   onMoveDown?: () => void;
+  /** Absent while the list is filtered; lets the account be dragged onto a folder. */
+  grip?: GripHandlers;
+  /** Present while accounts are being selected: shows a checkbox instead of the grip. */
+  selection?: { selected: boolean; onToggle: () => void };
+  /** Starts selecting, with this account chosen. */
+  onSelect?: () => void;
+  /** Present for an account that is in a folder. */
+  onMoveOut?: () => void;
 }
 
 export function EntryRow({
   entry,
+  folderName,
   hideCodes,
+  compact = false,
   onCopy,
   onNextCode,
   onEdit,
   onMoveUp,
   onMoveDown,
+  grip,
+  selection,
+  onSelect,
+  onMoveOut,
 }: EntryRowProps) {
   const title = `${entry.issuer} · ${entry.account}`;
   const reveal = useReveal();
   const masked = hideCodes && !reveal.revealed;
   const toggle = hideCodes ? (masked ? reveal.show : reveal.hide) : undefined;
+  const codeArea = (
+    <CodeArea
+      entry={entry}
+      title={title}
+      masked={masked}
+      compact={compact}
+      onToggle={toggle}
+      onCopy={onCopy}
+      onNextCode={onNextCode}
+    />
+  );
   return (
     <ContextMenu>
-      <ContextMenuTrigger render={<li className="flex items-center gap-2 rounded-lg border p-3" />}>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm text-muted-foreground">{title}</p>
-          <CodeArea
-            entry={entry}
-            title={title}
-            masked={masked}
-            onToggle={toggle}
-            onCopy={onCopy}
-            onNextCode={onNextCode}
+      <ContextMenuTrigger
+        render={<li className={compact ? COMPACT_CARD_CLASS : CARD_CLASS} />}
+      >
+        {selection && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${title}`}
+            className="size-5 shrink-0 accent-primary"
+            checked={selection.selected}
+            onChange={selection.onToggle}
           />
+        )}
+        {grip && !selection && (
+          <button
+            type="button"
+            aria-label={`Drag ${title} into a folder`}
+            className="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground active:cursor-grabbing"
+            {...grip}
+          >
+            <GripVertical className="size-5" />
+          </button>
+        )}
+        <ItemBadge>{entry.issuer.trim().charAt(0).toUpperCase() || "?"}</ItemBadge>
+        <div className="min-w-0 flex-1">
+          <p className={CARD_TITLE_CLASS}>{title}</p>
+          {folderName !== undefined && (
+            <p className="truncate text-xs text-muted-foreground">In {folderName}</p>
+          )}
+          {!compact && codeArea}
         </div>
         <Button variant="ghost" size="icon" aria-label={`Edit ${title}`} onClick={() => onEdit()}>
           <Pencil />
         </Button>
+        {compact && <div className="w-full">{codeArea}</div>}
+        {!compact && (
         <div className="flex flex-col">
           <Button
             variant="ghost"
@@ -92,6 +143,7 @@ export function EntryRow({
             <ChevronDown />
           </Button>
         </div>
+        )}
       </ContextMenuTrigger>
       <EntryMenu
         entry={entry}
@@ -100,6 +152,8 @@ export function EntryRow({
         onCopy={onCopy}
         onNextCode={onNextCode}
         onEdit={onEdit}
+        onSelect={onSelect}
+        onMoveOut={onMoveOut}
       />
     </ContextMenu>
   );
@@ -118,7 +172,9 @@ function EntryMenu({
   onCopy,
   onNextCode,
   onEdit,
-}: CodeActions & Pick<EntryRowProps, "onEdit">) {
+  onSelect,
+  onMoveOut,
+}: CodeActions & Pick<EntryRowProps, "onEdit" | "onSelect" | "onMoveOut">) {
   const { code } = entry;
   return (
     <ContextMenuContent>
@@ -133,6 +189,8 @@ function EntryMenu({
           )}
         </>
       )}
+      {onMoveOut && <ContextMenuItem onClick={onMoveOut}>Move out of folder</ContextMenuItem>}
+      {onSelect && <ContextMenuItem onClick={onSelect}>Select</ContextMenuItem>}
       <ContextMenuItem onClick={() => onEdit()}>Edit…</ContextMenuItem>
       <ContextMenuItem onClick={() => onEdit("reveal")}>Show secret key…</ContextMenuItem>
       <ContextMenuItem destructive onClick={() => onEdit("delete")}>
@@ -146,10 +204,11 @@ function CodeArea({
   entry,
   title,
   masked,
+  compact,
   onToggle,
   onCopy,
   onNextCode,
-}: CodeActions & { title: string }) {
+}: CodeActions & { title: string; compact: boolean }) {
   const { code } = entry;
   if (code.state === "unsupported") {
     return (
@@ -164,10 +223,10 @@ function CodeArea({
   const remaining = code.seconds_remaining;
   const period = code.period_seconds;
   return (
-    <div className="flex items-center gap-3">
+    <div className={compact ? "flex items-center gap-1" : "flex items-center gap-3"}>
       <Button
         variant="ghost"
-        className="font-mono text-2xl tracking-wider"
+        className={compact ? "px-1 font-mono text-lg tracking-wide" : "font-mono text-2xl tracking-wider"}
         aria-label={`Copy code for ${title}`}
         onClick={() => onCopy(code.text)}
       >
@@ -176,12 +235,13 @@ function CodeArea({
       {onToggle && (
         <Button
           variant="outline"
-          size="sm"
-          className={TOGGLE_WIDTH}
+          size={compact ? "icon-sm" : "sm"}
+          className={compact ? undefined : TOGGLE_WIDTH}
           aria-label={`${masked ? "Show" : "Hide"} code for ${title}`}
           onClick={onToggle}
         >
-          {masked ? <Eye /> : <EyeOff />} {masked ? "Show" : "Hide"}
+          {masked ? <Eye /> : <EyeOff />}
+          {!compact && (masked ? " Show" : " Hide")}
         </Button>
       )}
       <div className="flex flex-1 justify-end">

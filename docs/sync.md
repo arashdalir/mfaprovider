@@ -1,6 +1,6 @@
 # Sync: how your accounts get to your other devices
 
-> **Status: unfinished, on computers only.** The app can turn sync on, join, sync when you press a button, show the sync secret and turn sync off. These screens pass automated tests but **have not yet been tried with a real file in the running app**. **Not built yet:** syncing by itself, phones, changing the sync password, a new master key, repairing or moving the file, and finding conflicted copies. Sections below that need these say so. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
+> **Status: unfinished.** The app can turn sync on, join, sync when you press a button, show the sync secret and turn sync off, on computers and on Android phones. These screens pass automated tests but **have not yet been tried with a real file in the running app** (on a phone, the file access is new and untested with any cloud app). **Not built yet:** syncing by itself, changing the sync password, a new master key, repairing or moving the file, and finding conflicted copies. Sections below that need these say so. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
 
 Add an account on one device and it appears on the others. There is no mfa-provider server: your devices share one **encrypted file** that you place where your own cloud app (or Syncthing, or similar) carries it between them. Sync is off until you turn it on.
 
@@ -50,16 +50,16 @@ flowchart TD
 ```
 
 ## Using sync
-On a computer, press **Sync** above your account list.
+Press **Sync** above your account list. On a computer you choose the file in the usual file dialog; on a phone, in the system's file picker, where your cloud app (for example OneDrive or Google Drive) offers its folders.
 
 ### Turn it on (first device)
-1. Press **Turn on sync…** and choose where the sync file goes, in a folder your cloud app carries.
+1. Press **Turn on sync…** and choose where the sync file goes, in a folder your cloud app carries. On a phone the picker creates an empty file first; if you stop before the last step, delete that empty file yourself. **OneDrive does not offer "create a file" to other apps, so it is missing from that list.** For OneDrive, make an empty file named `mfa-provider.mfasync` in the folder yourself (for example on your computer), wait until it has synced, then press **Use an empty file I made…** and pick it. A file that holds only blank space is fine; one that holds anything else is refused.
 2. Choose a sync password. A long passphrase that you use nowhere else is best. One rated below "Fair" is refused ([ADR-0024](adr/0024-password-strength-meter.md), proposed); aim for "Strong", because whoever gets the file and the secret can keep guessing.
 3. The app shows the sync secret. Save your **recovery sheet** (see below), tick that you have, and press **Turn on sync**. Only now is the file written. If the app locks before that, for example because you minimise it, start again: you get a new secret.
 
 ### Add another device
 You need three things: **the file**, **the sync secret** and **the sync password**.
-1. On the new device press **Join a sync file…**, and pick the sync file.
+1. On the new device press **Turn on sync…**, then **Join an existing sync file…**, and pick the sync file.
 2. Type the sync secret from your recovery sheet, or as a device that has already joined shows it (**Show sync secret…**, which asks for its device password first). Scanning its QR code is not built yet.
 3. Type the sync password.
 4. Check the preview of what will be combined, and press **Join**. The app then syncs once.
@@ -69,16 +69,27 @@ The new device keeps its own password and fingerprint unlock. Accounts that are 
 ### Syncing
 Sync **does not run by itself yet**. Press **Sync now** after changing accounts, and on each other device to receive the change. Allow your cloud app time to carry the file.
 
+### Several sync files: work and private apart
+([ADR-0034](adr/0034-sync-targets.md).) A device can use more than one sync file, each called a **sync target**, each with its **own** sync secret and sync password and on its own provider: your private codes can go to OneDrive while your work codes go to a file your employer hosts, and a government folder later to a third place.
+- Under **Sync**, press **Add another sync…**, then choose a new file (new keys) or **Join an existing sync file…**. Each target has a name (**Rename…**); new ones are called "Sync", "Sync 2" and so on until you rename them.
+- **A folder is kept in one target.** Choose it when you make or edit the folder (**Keep in**): any target, or **This device only**. Everything in the folder, and in folders inside it, goes with it. A record is written to the file of its target and to no other, so a leaked work file reveals nothing about your private codes.
+- **Accounts outside folders** follow the **default** target, the first one you joined. **Make default** changes that without moving anything that already has a place.
+- **Moving a folder to another target** makes a copy in the new file (new ids, same creation dates) and records the old ones as deleted in the old file: a device that only uses the old target sees the folder disappear, one that uses the new target sees a new folder.
+- **Joining a target** combines its file with the codes this device already keeps for it, as for any join. The first target you join takes all the codes the device had; a later one brings in only what its file holds. Folders can be moved to it afterwards.
+- **Sync now** syncs every target in turn. If one cannot be reached (a work share that is offline), the others are still synced and the one that failed is named.
+- **Turn off sync** works on one target, asks for the device password, and asks what to do with that target's codes on this device: **keep them on this device only**, or **remove them**. The file itself is not deleted.
+- A phone can only reach a work share that some document provider app exposes ([ADR-0029](adr/0029-android-sync-file-access.md)); that is outside this app's control. Joining a second target means typing its secret and password too, once per target and device.
+
 ### The recovery sheet
 It is your own record of the sync secret. The app shows the secret as text and as a QR code but cannot print or save it yet, so write it down. It holds **no password**. Keep it offline, away from the sync password, like a spare key. **If you lose all your joined devices and the sheet, nobody can open the sync file**, not even with the right password.
 
 ### Changes that ask for the device password
-*Of these, the app so far offers showing the secret and turning sync off. Turning sync off keeps your accounts on that device and does not delete the file.*
+*Of these, the app so far offers showing the secret and turning sync off, for one target at a time. Turning sync off does not delete the file.*
 
 Showing the sync secret, changing the sync password, creating a new master key, repairing the sync file, moving it and turning sync off ask for your **device password** again ([ADR-0020](adr/0020-device-password-before-changing-sync.md), [ADR-0025](adr/0025-device-password-before-moving-the-sync-file.md)). A fingerprint does not replace it. A repair is offered only for a missing or damaged file and asks for the sync password twice, because a broken file offers nothing to check it against.
 
 ## Password managers
-The app names each secret, so a password manager can keep them apart ([ADR-0021](adr/0021-password-manager-names.md), proposed). The sync screens show the two sync names where you type the sync password or the secret.
+The app names each secret, so a password manager can keep them apart ([ADR-0021](adr/0021-password-manager-names.md), proposed). The sync screens show the two sync names where you type the sync password or the secret. Where the app shows the sync secret (when you turn sync on, and under **Show sync secret…**), a form of its own holds it, so that your manager can offer to save it: press **Save in my password manager**. Whether the manager offers to save has not been tried yet.
 
 | Secret | Name (the "user name" of the entry) |
 |---|---|
@@ -151,7 +162,11 @@ Changing only the password is **not** enough after a leak: cloud services keep o
 - Sync is only as quick as your cloud app, and is not instant.
 - One lost or compromised device means a new master key for all.
 - Order of the list is not synced.
+- Which target a folder is kept in is **not synced**: it is each device's own choice (a device that has not joined a target keeps what that file brings in that target only when it joins it).
+- A sync file's records of a kind this version does not know are kept by the default target only.
 - Android with OneDrive: a first, small test (one phone, one run) could pick a file, keep access after a restart, and write changes that reached a PC. **The first read after a restart returned an old copy**; the next one was current. So a phone may briefly work from old data; changes made on each device are still combined at a later sync. Google Drive and other apps have not been tested.
+- On a phone the system cannot write over one known version of the file, and a write is not all-or-nothing ([ADR-0029](adr/0029-android-sync-file-access.md)). After writing, the app reads the file back; if the cloud app hands out something else, it says so and you sync again a little later. A damaged file is reported, not trusted, and your local vault is untouched.
+- If the cloud app takes access back or the file is deleted, sync reports that the file cannot be reached; choose the file again or turn sync off.
 
 ## Roadmap
 Following [ADR-0008](adr/0008-sync.md): (1) a file you choose, in a synced folder; (2) WebDAV; (3) direct Google Drive and OneDrive support. Only phase 1 is designed in detail. Progress: [TASK-0017](tasks/open/0017-vault-sync.md).

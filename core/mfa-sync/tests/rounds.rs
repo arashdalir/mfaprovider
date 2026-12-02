@@ -7,11 +7,9 @@ use mfa_core::otp::{OtpRegistry, Params};
 use mfa_core::secret::Secret;
 use mfa_core::vault::{
     Clock, KdfParams, LockPolicy, MemoryStorage, NewEntry, ProviderConfig, Rng, SyncError,
-    SyncFileError, VaultSession,
+    SyncFileError, SyncId, VaultSession,
 };
-use mfa_sync::{
-    change_password_round, move_round, sync_round, MemoryProvider, RoundError, StorageProvider,
-};
+use mfa_sync::{MemoryProvider, RoundError, RoundOutcome, StorageProvider};
 
 const DEVICE_PASSWORD: &str = "a device password";
 const SYNC_PASSWORD: &str = "a long sync passphrase";
@@ -48,6 +46,41 @@ impl Clock for TestClock {
 }
 
 type Device = VaultSession<MemoryStorage, TestClock, CountingRng>;
+
+/// These tests have one target; the rounds without naming it.
+fn only_target(device: &mut Device) -> SyncId {
+    device.data().unwrap().default_target().unwrap()
+}
+
+fn sync_round(
+    device: &mut Device,
+    provider: &mut MemoryProvider,
+) -> Result<RoundOutcome, RoundError> {
+    let target = only_target(device);
+    mfa_sync::sync_round(device, target, provider)
+}
+
+fn change_password_round(
+    device: &mut Device,
+    provider: &mut MemoryProvider,
+    device_password: &str,
+    new_password: &str,
+    kdf: KdfParams,
+) -> Result<RoundOutcome, RoundError> {
+    let target = only_target(device);
+    mfa_sync::change_password_round(device, target, provider, device_password, new_password, kdf)
+}
+
+fn move_round(
+    device: &mut Device,
+    from: &mut MemoryProvider,
+    to: &mut MemoryProvider,
+    device_password: &str,
+    new_place: ProviderConfig,
+) -> Result<(), RoundError> {
+    let target = only_target(device);
+    mfa_sync::move_round(device, target, from, to, device_password, new_place)
+}
 
 struct Pair {
     first: Device,
@@ -327,7 +360,7 @@ fn another_file_at_the_new_place_is_left_alone_and_the_device_stays() {
 
     assert!(matches!(refused, Err(RoundError::Sync(SyncError::File(_)))));
     assert_eq!(new_place.contents(), Some(b"somebody's file".to_vec()));
-    assert_eq!(pair.first.sync_provider(), Ok(config()));
+    assert_eq!(provider_only(&mut pair.first), Ok(config()));
 }
 
 #[test]
@@ -338,7 +371,7 @@ fn with_no_file_in_either_place_there_is_nothing_to_move() {
     let refused = relocate(&mut pair.first, &mut pair.cloud, &mut MemoryProvider::new());
 
     assert_eq!(refused, Err(RoundError::Missing));
-    assert_eq!(pair.first.sync_provider(), Ok(config()));
+    assert_eq!(provider_only(&mut pair.first), Ok(config()));
 }
 
 #[test]
@@ -350,5 +383,10 @@ fn an_interrupted_copy_leaves_the_device_where_it_was() {
     let refused = relocate(&mut pair.first, &mut pair.cloud, &mut new_place);
 
     assert!(matches!(refused, Err(RoundError::Provider(_))));
-    assert_eq!(pair.first.sync_provider(), Ok(config()));
+    assert_eq!(provider_only(&mut pair.first), Ok(config()));
+}
+
+fn provider_only(device: &mut Device) -> Result<ProviderConfig, SyncError> {
+    let target = only_target(device);
+    device.sync_provider(target)
 }

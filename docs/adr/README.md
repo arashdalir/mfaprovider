@@ -30,3 +30,8 @@
 | [0026](0026-choosing-the-sync-file-on-desktop.md) | Choosing the sync file on desktop: a dialog owned by the Rust side | accepted |
 | [0027](0027-protecting-the-local-vault-after-a-leak.md) | Protecting the local vault: a new vault key on every password change (replaces that part of ADR-0011 and ADR-0016); a second secret is not decided | accepted |
 | [0028](0028-password-manager-screens-do-not-lock.md) | A password manager's screen on a phone does not lock the vault (the ADR-0017 excuse, on focusing a password box, plus one follow-up trip) | proposed |
+| [0029](0029-android-sync-file-access.md) | How the phone reads and writes the sync file: a Kotlin plugin (SAF), `StorageProvider` on top | accepted |
+| [0030](0030-folders.md) | Folders, and a versioned vault format v2 with typed records and a migration chain; cards and search across both | accepted |
+| [0032](0032-automatic-sync.md) | Automatic sync rounds: while unlocked, after changes, on return and by interval; quiet failures; per-device setting | accepted |
+| [0033](0033-opening-the-project-link.md) | Opening the project link with the official opener plugin, only for one fixed address | proposed |
+| [0034](0034-sync-targets.md) | Sync targets: each folder syncs to its own file, on any provider (format v3, per-target sync rounds) | accepted |

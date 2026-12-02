@@ -58,6 +58,7 @@ fn entry(number: u8) -> Entry {
         icon: None,
         tags: Vec::new(),
         notes: String::new(),
+        folder: None,
         created_at: 0,
         updated_at: 0,
         extra: Extra::new(),

@@ -1,6 +1,5 @@
 //! What each IPC command does, independent of Tauri so it can be tested directly.
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine;
@@ -29,6 +28,7 @@ use super::dto::{
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::picker_excuse::{Now, PickerExcuse};
+use super::sync_file::{DocumentAccess, NoDocuments, SyncFile};
 use super::sync_service::PendingSync;
 
 pub struct VaultService<S: Storage, C: Clock, R: Rng> {
@@ -43,7 +43,8 @@ pub struct VaultService<S: Storage, C: Clock, R: Rng> {
     pending_import: Option<PendingImport>,
     /// Sync being set up, and the file chosen for it. Dropped when the vault locks.
     pub(super) pending_sync: Option<PendingSync>,
-    pub(super) chosen_sync_file: Option<PathBuf>,
+    pub(super) chosen_sync_file: Option<SyncFile>,
+    pub(super) documents: Box<dyn DocumentAccess>,
     picker_excuse: PickerExcuse,
 }
 
@@ -63,6 +64,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
             pending_import: None,
             pending_sync: None,
             chosen_sync_file: None,
+            documents: Box::new(NoDocuments),
             picker_excuse: PickerExcuse::default(),
         }
     }

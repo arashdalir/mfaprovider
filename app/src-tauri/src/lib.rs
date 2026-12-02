@@ -1,5 +1,6 @@
 #[cfg(windows)]
 mod browser_shortcuts;
+mod documents;
 pub mod ipc;
 #[cfg(any(target_os = "android", test))]
 mod keystore;
@@ -10,11 +11,16 @@ mod text_menu;
 
 use std::time::Duration;
 
-use mfa_core::biometric::{BiometricProvider, NoBiometrics};
+use mfa_core::biometric::BiometricProvider;
+#[cfg(not(target_os = "android"))]
+use mfa_core::biometric::NoBiometrics;
 use mfa_core::vault::SystemEvent;
 use tauri::Manager;
 
 use ipc::commands::{self, AppState};
+use ipc::sync_file::DocumentAccess;
+#[cfg(not(target_os = "android"))]
+use ipc::sync_file::NoDocuments;
 
 const IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -53,11 +59,21 @@ fn biometric_provider(_app: &tauri::App) -> Box<dyn BiometricProvider> {
     Box::new(NoBiometrics)
 }
 
+#[cfg(target_os = "android")]
+fn document_access(app: &tauri::App) -> Box<dyn DocumentAccess> {
+    Box::new(documents::AndroidDocuments::from_app(app.handle()))
+}
+
+#[cfg(not(target_os = "android"))]
+fn document_access(_app: &tauri::App) -> Box<dyn DocumentAccess> {
+    Box::new(NoDocuments)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(keystore::init());
+    let builder = builder.plugin(keystore::init()).plugin(documents::init());
     builder
         .on_window_event(lock_when_minimized)
         .setup(|app| {
@@ -66,6 +82,7 @@ pub fn run() {
             app.manage(AppState::new(
                 directory.join("vault.mfa"),
                 biometric_provider(app),
+                document_access(app),
             ));
             spawn_idle_ticker(app.handle().clone());
             #[cfg(windows)]
@@ -96,6 +113,14 @@ pub fn run() {
             commands::add_entry,
             commands::edit_entry,
             commands::delete_entry,
+            commands::app_version,
+            commands::open_project_page,
+            commands::list_folders,
+            commands::add_folder,
+            commands::edit_folder,
+            commands::delete_folder,
+            commands::place_folder,
+            commands::put_entry_in_folder,
             commands::move_entry,
             commands::advance_counter,
             commands::reveal_secret,
@@ -120,6 +145,8 @@ pub fn run() {
             commands::sync_now,
             commands::sync_reveal_secret,
             commands::sync_turn_off,
+            commands::sync_rename,
+            commands::sync_set_default,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

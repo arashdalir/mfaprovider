@@ -50,6 +50,26 @@ impl Storage for FileStorage {
         }
         Ok(())
     }
+
+    /// Copies the vault to `<name>.<label>.bak` beside it, once: an existing copy is the older
+    /// one and stays.
+    fn keep_copy(&mut self, label: &str) -> Result<(), StorageError> {
+        let mut name = self
+            .path
+            .file_name()
+            .ok_or_else(|| StorageError::new("the vault path has no file name"))?
+            .to_os_string();
+        name.push(format!(".{label}.bak"));
+        let copy = self.path.with_file_name(name);
+        if copy.exists() {
+            return Ok(());
+        }
+        match fs::copy(&self.path, &copy) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(failure(&error)),
+        }
+    }
 }
 
 fn failure(error: &io::Error) -> StorageError {
@@ -103,6 +123,45 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_kept_copy_is_the_vault_as_it_was_beside_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut storage = storage_in(directory.path());
+        storage.write(b"old format").unwrap();
+
+        storage.keep_copy("v1").unwrap();
+        storage.write(b"new format").unwrap();
+
+        assert_eq!(
+            fs::read(directory.path().join("vault.mfa.v1.bak")).unwrap(),
+            b"old format"
+        );
+        assert_eq!(storage.read().unwrap(), Some(b"new format".to_vec()));
+    }
+
+    #[test]
+    fn the_oldest_copy_with_a_label_is_never_replaced() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut storage = storage_in(directory.path());
+        storage.write(b"first").unwrap();
+        storage.keep_copy("v1").unwrap();
+        storage.write(b"second").unwrap();
+
+        storage.keep_copy("v1").unwrap();
+
+        assert_eq!(
+            fs::read(directory.path().join("vault.mfa.v1.bak")).unwrap(),
+            b"first"
+        );
+    }
+
+    #[test]
+    fn keeping_a_copy_of_nothing_is_not_an_error_and_makes_no_file() {
+        let directory = tempfile::tempdir().unwrap();
+        storage_in(directory.path()).keep_copy("v1").unwrap();
+        assert_eq!(file_names(directory.path()), Vec::<String>::new());
     }
 
     #[test]

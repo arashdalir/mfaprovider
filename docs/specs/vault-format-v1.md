@@ -1,5 +1,7 @@
 # Vault file format, version 1
 
+> **The payload layout below was replaced by [version 2](vault-format-v2.md)** (ADR-0030): accounts moved into typed `items` beside folders. The container (header, keys, encryption, padding) described here is still current. Version 1 files are read and migrated; nothing writes version 1 any more.
+
 Normative layout for the encrypted vault file (ADR-0011, ADR-0003, ADR-0004). Status: **accepted** with ADR-0011 (2026-11-24). All integers are big-endian. A file is one header followed by one encrypted body.
 
 ## Container
@@ -56,7 +58,7 @@ Entry = { "id": <16 B UUID>, "otp_type": text, "issuer": text, "account": text,
 
 ## Versioning and failure modes
 - `version` higher than supported → `UnsupportedVersion`; the file is never modified.
-- Older versions are read, then upgraded on the next explicit save (the storage layer keeps a backup).
+- Older versions are read, then upgraded on the next save. The old file is first kept beside the vault as `<name>.v<version>.bak` ([version 2](vault-format-v2.md), ADR-0030); the storage layer itself does not keep backups.
 - Wrong password and a corrupted/tampered header are indistinguishable by design (`UnwrapFailed`). A body that fails authentication after a successful unwrap is `BodyCorrupted`.
 
 ## Golden vector

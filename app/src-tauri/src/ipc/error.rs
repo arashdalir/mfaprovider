@@ -169,7 +169,7 @@ impl From<QrImageError> for IpcError {
 impl From<EntryError> for IpcError {
     fn from(error: EntryError) -> Self {
         match error {
-            EntryError::NotFound(_) => Self::new(IpcErrorCode::NotFound),
+            EntryError::NotFound(_) | EntryError::NoFolder(_) => Self::new(IpcErrorCode::NotFound),
             EntryError::UnknownType(_) => Self::new(IpcErrorCode::Unsupported),
             other => Self::invalid_input(other.to_string()),
         }

@@ -2,52 +2,69 @@
 //! never names a file: it is the one chosen in the app's own dialog, or the one stored in
 //! the vault (ADR-0026).
 
-use std::path::PathBuf;
-
 use mfa_core::vault::{
-    Clock, KdfParams, PendingJoin, PendingSyncSetup, ProviderConfig, Rng, Storage, SyncSecret,
+    Clock, KdfParams, LeaveRecords, PendingJoin, PendingSyncSetup, Rng, Storage, SyncError, SyncId,
+    SyncSecret, SyncStatus,
 };
-use mfa_sync::{FileProvider, ProviderError, StorageProvider, sync_round};
+use mfa_sync::{ProviderError, RoundOutcome, StorageProvider, sync_round};
 
-use super::dto::{RevealedSyncSecret, SyncJoinPreview, SyncRoundView, SyncStatusView};
+use super::dto::{
+    RevealedSyncSecret, SyncFailureView, SyncJoinPreview, SyncRoundView, SyncStatusView,
+    SyncTargetView,
+};
 use super::error::{IpcError, IpcErrorCode};
 use super::service::VaultService;
-
-const FILE_PROVIDER: &str = "file";
-const PATH_SETTING: &str = "path";
+use super::sync_file::{DocumentAccess, SyncFile};
 
 /// Something the user has started and not yet confirmed. Dropped when the vault locks.
 pub(super) enum PendingSync {
     TurnOn {
         setup: Box<PendingSyncSetup>,
-        file: PathBuf,
+        file: SyncFile,
     },
     Join(Box<PendingJoin>),
 }
 
 impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
+    /// Gives the service the phone's documents, for a sync file that is one (ADR-0029).
+    #[must_use]
+    pub fn with_documents(mut self, documents: Box<dyn DocumentAccess>) -> Self {
+        self.documents = documents;
+        self
+    }
+
     pub fn sync_status(&mut self) -> Result<SyncStatusView, IpcError> {
         self.require_unlocked()?;
-        let location = match self.session.sync_status()? {
-            Some(_) => Some(self.configured_file()?.display().to_string()),
-            None => None,
-        };
+        let mut targets = Vec::new();
+        for status in self.session.sync_statuses()? {
+            let location = self.configured_file(status.id)?.shown();
+            targets.push(SyncTargetView {
+                id: encode_target(status.id),
+                name: status.name,
+                location,
+                is_default: status.is_default,
+            });
+        }
         Ok(SyncStatusView {
-            enabled: location.is_some(),
-            location,
+            enabled: !targets.is_empty(),
+            location: targets
+                .iter()
+                .find(|target| target.is_default)
+                .map(|target| target.location.clone()),
+            targets,
         })
     }
 
     /// For the file dialog only: never to be reached with a path the page supplied.
-    pub fn sync_file_chosen(&mut self, file: PathBuf) -> Result<(), IpcError> {
+    pub fn sync_file_chosen(&mut self, file: impl Into<SyncFile>) -> Result<(), IpcError> {
         self.require_unlocked()?;
         self.pending_sync = None;
-        self.chosen_sync_file = Some(file);
+        self.chosen_sync_file = Some(file.into());
         Ok(())
     }
 
-    /// Prepares sync in a new file and shows the secret, so the user can keep it before
-    /// anything is written.
+    /// Prepares sync in a new file, as another target if there already is one, and shows the
+    /// secret, so the user can keep it before anything is written.
     pub fn sync_begin_turn_on(
         &mut self,
         sync_password: &str,
@@ -55,12 +72,12 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     ) -> Result<RevealedSyncSecret, IpcError> {
         self.require_unlocked()?;
         let file = self.chosen_file()?;
-        if FileProvider::new(&file).read()?.is_some() {
+        if file.provider(&*self.documents).read()?.is_some() {
             return Err(IpcError::new(IpcErrorCode::SyncFileExists));
         }
         let setup = self
             .session
-            .prepare_new_sync(sync_password, file_config(&file)?, kdf)?;
+            .prepare_new_sync(sync_password, file.config()?, kdf)?;
         let shown = RevealedSyncSecret::of(setup.sync_secret());
         let setup = Box::new(setup);
         self.pending_sync = Some(PendingSync::TurnOn { setup, file });
@@ -73,7 +90,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         let Some(PendingSync::TurnOn { setup, file }) = &self.pending_sync else {
             return Err(nothing_pending());
         };
-        FileProvider::new(file)
+        file.provider(&*self.documents)
             .create(setup.file())
             .map_err(|error| match error {
                 ProviderError::Conflict => IpcError::new(IpcErrorCode::SyncFileExists),
@@ -96,12 +113,13 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.require_unlocked()?;
         let file = self.chosen_file()?;
         let secret = SyncSecret::parse(secret)?;
-        let found = FileProvider::new(&file)
+        let found = file
+            .provider(&*self.documents)
             .read()?
             .ok_or(IpcError::new(IpcErrorCode::SyncFileMissing))?;
         let pending =
             self.session
-                .prepare_join(&found.bytes, secret, sync_password, file_config(&file)?)?;
+                .prepare_join(&found.bytes, secret, sync_password, file.config()?)?;
         let preview = self.session.preview_join(&pending)?;
         self.pending_sync = Some(PendingSync::Join(Box::new(pending)));
         Ok(SyncJoinPreview::from(preview))
@@ -128,51 +146,124 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.chosen_sync_file = None;
     }
 
+    /// Syncs every target, one after the other. A target that fails does not stop the others:
+    /// it is named in the result. Only when every target fails is that an error, the first
+    /// one's, so that a device with one target hears about it as before.
     pub fn sync_now(&mut self) -> Result<SyncRoundView, IpcError> {
         self.require_unlocked()?;
-        let mut provider = FileProvider::new(self.configured_file()?);
-        let outcome = sync_round(&mut self.session, &mut provider)?;
-        Ok(SyncRoundView::from(outcome))
+        let statuses = self.session.sync_statuses()?;
+        if statuses.is_empty() {
+            return Err(SyncError::NotEnabled.into());
+        }
+        let mut view = SyncRoundView::from(RoundOutcome::default());
+        let mut first_error = None;
+        for status in &statuses {
+            match self.sync_target(status.id) {
+                Ok(outcome) => combine(&mut view, outcome),
+                Err(error) => {
+                    view.failed.push(failure(status, &error));
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        match first_error {
+            Some(error) if view.failed.len() == statuses.len() => Err(error),
+            _ => Ok(view),
+        }
+    }
+
+    fn sync_target(&mut self, target: SyncId) -> Result<RoundOutcome, IpcError> {
+        let file = self.configured_file(target)?;
+        let mut provider = file.provider(&*self.documents);
+        Ok(sync_round(&mut self.session, target, &mut provider)?)
     }
 
     pub fn sync_reveal_secret(
         &mut self,
+        target: &str,
         device_password: &str,
     ) -> Result<RevealedSyncSecret, IpcError> {
         self.require_unlocked()?;
-        let secret = self.session.reveal_sync_secret(device_password)?;
+        let secret = self
+            .session
+            .reveal_sync_secret(parse_target(target)?, device_password)?;
         self.note_password_typed();
         Ok(RevealedSyncSecret::of(&secret))
     }
 
-    pub fn sync_turn_off(&mut self, device_password: &str) -> Result<(), IpcError> {
+    /// Forgets the target. Its accounts stay on this device, or are removed if
+    /// `keep_records` is false; the file is left alone.
+    pub fn sync_turn_off(
+        &mut self,
+        target: &str,
+        device_password: &str,
+        keep_records: bool,
+    ) -> Result<(), IpcError> {
         self.require_unlocked()?;
-        self.session.disable_sync(device_password)?;
+        let records = if keep_records {
+            LeaveRecords::Keep
+        } else {
+            LeaveRecords::Remove
+        };
+        self.session
+            .disable_sync(parse_target(target)?, device_password, records)?;
         self.note_password_typed();
         Ok(())
     }
 
-    fn chosen_file(&self) -> Result<PathBuf, IpcError> {
+    pub fn sync_rename(&mut self, target: &str, name: &str) -> Result<(), IpcError> {
+        self.require_unlocked()?;
+        Ok(self.session.rename_sync(parse_target(target)?, name)?)
+    }
+
+    pub fn sync_set_default(&mut self, target: &str) -> Result<(), IpcError> {
+        self.require_unlocked()?;
+        Ok(self.session.set_default_sync(parse_target(target)?)?)
+    }
+
+    fn chosen_file(&self) -> Result<SyncFile, IpcError> {
         self.chosen_sync_file
             .clone()
             .ok_or_else(|| IpcError::invalid_input("no sync file has been chosen"))
     }
 
-    /// Where the vault says the sync file is.
-    fn configured_file(&mut self) -> Result<PathBuf, IpcError> {
-        let config = self.session.sync_provider()?;
-        match config.setting(PATH_SETTING) {
-            Some(path) if config.kind() == FILE_PROVIDER => Ok(PathBuf::from(path)),
-            _ => Err(IpcError::new(IpcErrorCode::Unsupported)),
-        }
+    /// Where the vault says the sync file of `target` is.
+    fn configured_file(&mut self, target: SyncId) -> Result<SyncFile, IpcError> {
+        SyncFile::from_config(&self.session.sync_provider(target)?)
     }
 }
 
-fn file_config(file: &std::path::Path) -> Result<ProviderConfig, IpcError> {
-    let path = file
-        .to_str()
-        .ok_or_else(|| IpcError::invalid_input("the file's path cannot be stored"))?;
-    Ok(ProviderConfig::new(FILE_PROVIDER, [(PATH_SETTING, path)]))
+fn combine(view: &mut SyncRoundView, outcome: RoundOutcome) {
+    view.wrote |= outcome.wrote;
+    view.local_changed |= outcome.local_changed;
+    view.older_than_seen |= outcome.older_than_seen;
+    view.old_password_returned |= outcome.old_password_returned;
+}
+
+fn failure(status: &SyncStatus, error: &IpcError) -> SyncFailureView {
+    SyncFailureView {
+        target: encode_target(status.id),
+        name: status.name.clone(),
+        code: error.code,
+    }
+}
+
+/// A target's id as the page sees it: lowercase hex.
+pub(super) fn encode_target(id: SyncId) -> String {
+    id.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(super) fn parse_target(text: &str) -> Result<SyncId, IpcError> {
+    let invalid = || IpcError::invalid_input("that is not a sync target");
+    if text.len() != 2 * std::mem::size_of::<SyncId>() || !text.is_ascii() {
+        return Err(invalid());
+    }
+    let mut id = SyncId::default();
+    for (byte, pair) in id.iter_mut().zip(text.as_bytes().chunks(2)) {
+        let digits = std::str::from_utf8(pair).map_err(|_| invalid())?;
+        *byte = u8::from_str_radix(digits, 16).map_err(|_| invalid())?;
+    }
+    Ok(id)
 }
 
 fn nothing_pending() -> IpcError {

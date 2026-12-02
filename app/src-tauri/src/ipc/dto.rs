@@ -20,7 +20,7 @@ use mfa_sync::RoundOutcome;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::error::IpcError;
+use super::error::{IpcError, IpcErrorCode};
 
 #[derive(Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -60,9 +60,25 @@ pub enum SyncFilePurpose {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct SyncStatusView {
+    /// Whether any sync target is turned on.
     pub enabled: bool,
-    /// Where the sync file is, for display.
+    /// Where the default target's sync file is, for display.
     pub location: Option<String>,
+    /// Every sync target this device has joined, the default first.
+    pub targets: Vec<SyncTargetView>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SyncTargetView {
+    /// What the page passes back to name this target.
+    pub id: String,
+    /// What the user calls it.
+    pub name: String,
+    /// Where its sync file is, for display.
+    pub location: String,
+    /// What accounts and folders without a place of their own follow.
+    pub is_default: bool,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -95,6 +111,16 @@ pub struct SyncRoundView {
     pub older_than_seen: bool,
     /// A sync password this device replaced opens the file again.
     pub old_password_returned: bool,
+    /// Targets that could not be synced, while the others were. Empty when all worked.
+    pub failed: Vec<SyncFailureView>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SyncFailureView {
+    pub target: String,
+    pub name: String,
+    pub code: IpcErrorCode,
 }
 
 impl From<RoundOutcome> for SyncRoundView {
@@ -104,6 +130,7 @@ impl From<RoundOutcome> for SyncRoundView {
             local_changed: outcome.local_changed,
             older_than_seen: outcome.older_than_seen,
             old_password_returned: outcome.old_password_returned,
+            failed: Vec::new(),
         }
     }
 }
@@ -159,6 +186,8 @@ pub struct EntryView {
     pub icon: Option<String>,
     pub tags: Vec<String>,
     pub notes: String,
+    /// The folder this account is in, if any.
+    pub folder_id: Option<String>,
     /// Algorithm, digits, period, counter… — settings, not secrets.
     pub params: BTreeMap<String, String>,
     #[ts(type = "number")]
@@ -459,6 +488,7 @@ impl EntryView {
             icon: entry.icon.clone(),
             tags: entry.tags.clone(),
             notes: entry.notes.clone(),
+            folder_id: entry.folder.map(|folder| folder.to_string()),
             params: entry
                 .params
                 .iter()

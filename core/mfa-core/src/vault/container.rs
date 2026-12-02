@@ -35,6 +35,9 @@ pub const VAULT_KEY_LENGTH: usize = KEY_LENGTH;
 pub struct OpenedVault {
     key: Zeroizing<[u8; KEY_LENGTH]>,
     slot: Slot,
+    /// The payload format version this vault was read in, if that was older than the current
+    /// one: the file on disk is still in that version until the next save.
+    upgraded_from: Option<i64>,
 }
 
 impl fmt::Debug for OpenedVault {
@@ -44,6 +47,16 @@ impl fmt::Debug for OpenedVault {
 }
 
 impl OpenedVault {
+    /// The older payload version this vault was opened from, until it has been saved.
+    #[must_use]
+    pub fn upgraded_from(&self) -> Option<i64> {
+        self.upgraded_from
+    }
+
+    pub(super) fn forget_upgrade(&mut self) {
+        self.upgraded_from = None;
+    }
+
     /// A copy of the vault key, for wrapping by a key the operating system binds to a
     /// biometric (ADR-0003, ADR-0016). The copy is wiped when dropped.
     #[must_use]
@@ -73,7 +86,11 @@ pub fn create(
 ) -> Result<(OpenedVault, Vec<u8>), VaultError> {
     let key = random_key(rng);
     let slot = new_slot(password, &key, params, rng)?;
-    let vault = OpenedVault { key, slot };
+    let vault = OpenedVault {
+        key,
+        slot,
+        upgraded_from: None,
+    };
     let file = vault.save(data, rng)?;
     Ok((vault, file))
 }
@@ -99,14 +116,19 @@ pub fn open(password: &str, file: &[u8]) -> Result<(OpenedVault, VaultData), Vau
     );
     let padded = decrypt(&key, &parsed.body_nonce, &file[..PREFIX_END], parsed.body)
         .ok_or(VaultError::BodyCorrupted)?;
-    let data = payload::decode(payload::unpad(&padded)?)?;
+    let (data, version) = payload::decode_versioned(payload::unpad(&padded)?)?;
     Ok((
         OpenedVault {
             key,
             slot: parsed.slot,
+            upgraded_from: older(version),
         },
         data,
     ))
+}
+
+fn older(version: i64) -> Option<i64> {
+    (version < super::migrate::CURRENT_VERSION).then_some(version)
 }
 
 /// Opens a vault file with the vault key itself instead of the password. A wrong key and a
@@ -122,11 +144,12 @@ pub fn open_with_key(
     let key = Zeroizing::new(*key);
     let padded = decrypt(&key, &parsed.body_nonce, &file[..PREFIX_END], parsed.body)
         .ok_or(VaultError::UnwrapFailed)?;
-    let data = payload::decode(payload::unpad(&padded)?)?;
+    let (data, version) = payload::decode_versioned(payload::unpad(&padded)?)?;
     Ok((
         OpenedVault {
             key,
             slot: parsed.slot,
+            upgraded_from: older(version),
         },
         data,
     ))
@@ -522,6 +545,7 @@ mod tests {
             icon: None,
             tags: Vec::new(),
             notes: String::new(),
+            folder: None,
             created_at: 0,
             updated_at: 0,
             extra: super::super::model::Extra::new(),
@@ -538,10 +562,31 @@ mod tests {
         assert_eq!(format!("{vault:?}"), "OpenedVault(<redacted>)");
     }
 
-    /// Format v1 pinned byte for byte. Inputs: `PASSWORD`, `KdfParams::MINIMUM`, the
-    /// `sample_vault()` fixture and `CountingRng(0)`. If this fails, the on-disk format
-    /// changed: that needs a new format version and an ADR, not an updated fixture.
-    const GOLDEN: &[u8] = include_bytes!("../../tests/golden/vault-v1.bin");
+    /// The current format (v3) pinned byte for byte. Inputs: `PASSWORD`, `KdfParams::MINIMUM`,
+    /// the `sample_vault()` fixture and `CountingRng(0)`. If this fails, the on-disk format
+    /// changed: that needs a new format version, a migration and an ADR, not an updated fixture.
+    const GOLDEN: &[u8] = include_bytes!("../../tests/golden/vault-v3.bin");
+
+    /// A file written by version 2 of the app. It is never changed: it is what the migration
+    /// from v2 has to keep opening (ADR-0034).
+    const GOLDEN_V2: &[u8] = include_bytes!("../../tests/golden/vault-v2.bin");
+
+    #[test]
+    fn a_version_2_file_opens_and_holds_the_same_vault_and_is_marked_older() {
+        let (opened, data) = open(PASSWORD, GOLDEN_V2).unwrap();
+        assert_eq!(data, sample_vault());
+        assert_eq!(opened.upgraded_from(), Some(2));
+    }
+
+    /// A file written by version 1 of the app. It is never changed: it is what the migration
+    /// from v1 has to keep opening (ADR-0030).
+    const GOLDEN_V1: &[u8] = include_bytes!("../../tests/golden/vault-v1.bin");
+
+    #[test]
+    fn a_version_1_file_opens_and_holds_the_same_accounts_without_folders() {
+        let (_, data) = open(PASSWORD, GOLDEN_V1).unwrap();
+        assert_eq!(data, super::super::test_support::sample_vault_v1());
+    }
 
     #[test]
     fn writing_reproduces_the_golden_file_byte_for_byte() {

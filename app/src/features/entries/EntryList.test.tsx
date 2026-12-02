@@ -16,6 +16,7 @@ function entry(overrides: Partial<EntryView> & { id: string }): EntryView {
     icon: null,
     tags: [],
     notes: "",
+    folder_id: null,
     params: {},
     created_at_ms: 0,
     updated_at_ms: 0,
@@ -48,7 +49,7 @@ function show(
   const api = fakeApi({ listEntries: vi.fn().mockResolvedValue(entries), ...overrides });
   render(
     <ApiContext.Provider value={api}>
-      <EntryList copy={copy} onEdit={onEdit} />
+      <EntryList copy={copy} onEdit={onEdit} onEditFolder={vi.fn()} />
     </ApiContext.Provider>,
   );
   return { api, copy, onEdit };

@@ -13,7 +13,9 @@ import { SyncScreen } from "./SyncScreen";
 const FILE = "C:\\Cloud\\mfa-provider.mfasync";
 const PASSPHRASE = "a long sync passphrase";
 const SECRET = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23";
-const ON = { enabled: true, location: FILE };
+const TARGET = { id: "t1", name: "Sync", location: FILE, is_default: true };
+const ON = { enabled: true, location: FILE, targets: [TARGET] };
+const OFF = { enabled: false, location: null, targets: [] };
 
 const refusal = (code: IpcErrorCode, message: string | null = null) =>
   new IpcCallError({ code, message });
@@ -23,6 +25,7 @@ const outcome = (over: object = {}) => ({
   local_changed: false,
   older_than_seen: false,
   old_password_returned: false,
+  failed: [],
   ...over,
 });
 
@@ -50,6 +53,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("turning sync on, on a phone", () => {
+  it("also offers an empty file that was made beforehand, for cloud apps that cannot create one", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 16)");
+    const { api, user } = open();
+    await click(user, "Turn on sync…");
+    await click(user, "Use an empty file I made…");
+    expect(api.chooseSyncFile).toHaveBeenCalledWith("open");
+    expect(await screen.findByText(FILE)).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it("does not offer the empty file on a computer, whose dialog can make the file", async () => {
+    const { user } = open();
+    await click(user, "Turn on sync…");
+    expect(screen.queryByRole("button", { name: "Use an empty file I made…" })).not.toBeInTheDocument();
+  });
+});
+
 describe("turning sync on", () => {
   async function toPassword(overrides: Partial<VaultApi> = {}) {
     const opened = open(overrides);
@@ -70,6 +91,7 @@ describe("turning sync on", () => {
     const box = await screen.findByLabelText<HTMLInputElement>("Sync password");
 
     expect(api.chooseSyncFile).toHaveBeenCalledWith("create");
+    expect(api.expectSystemScreen).toHaveBeenCalled();
     expect(screen.getByText(FILE)).toBeInTheDocument();
     expect(box.form?.querySelector('input[autocomplete="username"]')).toHaveValue(
       "mfa-provider sync password",
@@ -95,8 +117,28 @@ describe("turning sync on", () => {
     expect(api.syncBeginTurnOn).not.toHaveBeenCalled();
   });
 
+  it("holds the secret in a form of its own, under its own name, for a password manager", async () => {
+    const { api, user } = await toPassword();
+    await choosePassword(user, PASSPHRASE);
+
+    const box = await screen.findByLabelText<HTMLInputElement>("Sync secret, for your password manager");
+
+    expect(box).toHaveValue(SECRET);
+    expect(box).toHaveAttribute("autocomplete", "new-password");
+    expect(box.form?.querySelector('input[autocomplete="username"]')).toHaveValue(
+      "mfa-provider sync secret",
+    );
+    const before = vi.mocked(api.expectSystemScreen).mock.calls.length;
+
+    await click(user, "Save in my password manager");
+
+    expect(api.expectSystemScreen).toHaveBeenCalledTimes(before + 1);
+    expect(await screen.findByText(/Sent to your password manager/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Sync secret, for your password manager")).not.toBeInTheDocument();
+  });
+
   it("shows the recovery sheet and turns sync on only once it is saved", async () => {
-    const syncStatus = vi.fn().mockResolvedValue({ enabled: false, location: null });
+    const syncStatus = vi.fn().mockResolvedValue(OFF);
     const syncFinishTurnOn = vi.fn(async () => {
       syncStatus.mockResolvedValue(ON);
     });
@@ -184,7 +226,8 @@ describe("turning sync on", () => {
 describe("joining", () => {
   async function toSecret(overrides: Partial<VaultApi> = {}) {
     const opened = open(overrides);
-    await click(opened.user, "Join a sync file…");
+    await click(opened.user, "Turn on sync…");
+    await click(opened.user, "Join an existing sync file…");
     await click(opened.user, "Choose the sync file…");
     return opened;
   }
@@ -216,7 +259,7 @@ describe("joining", () => {
 
   it("previews what joining does, then joins and runs one round", async () => {
     const calls: string[] = [];
-    const syncStatus = vi.fn().mockResolvedValue({ enabled: false, location: null });
+    const syncStatus = vi.fn().mockResolvedValue(OFF);
     const { api, user } = await toSecret({
       syncStatus,
       syncPreviewJoin: vi.fn().mockResolvedValue({ added: 2, duplicates: 1, removed: 0 }),
@@ -326,12 +369,12 @@ describe("sync turned on", () => {
     const opened = open({ syncStatus: vi.fn().mockResolvedValue(ON), syncRevealSecret });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
-    await click(user, "Show sync secret…");
+    await click(user, "Show the sync secret of Sync");
     expect(opened.api.syncRevealSecret).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("Device password"), "device pw{enter}");
 
     expect(await screen.findByLabelText("Sync secret")).toHaveTextContent(SECRET);
-    expect(syncRevealSecret).toHaveBeenCalledWith("device pw");
+    expect(syncRevealSecret).toHaveBeenCalledWith("t1", "device pw");
     act(() => void vi.advanceTimersByTime(SECRET_VISIBLE_MS));
     expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
   });
@@ -339,24 +382,35 @@ describe("sync turned on", () => {
   it("turns sync off only with the device password, saying what stays", async () => {
     const syncStatus = vi.fn().mockResolvedValue(ON);
     const syncTurnOff = vi.fn(async () => {
-      syncStatus.mockResolvedValue({ enabled: false, location: null });
+      syncStatus.mockResolvedValue(OFF);
     });
     const { user } = open({ syncStatus, syncTurnOff });
 
-    await click(user, "Turn off sync…");
-    expect(screen.getByText(/accounts stay on this device/)).toBeInTheDocument();
+    await click(user, "Turn off Sync");
+    expect(screen.getByLabelText("Keep them on this device only")).toBeChecked();
     expect(screen.getByText(/file is not deleted/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Device password"), "device pw");
     await click(user, "Turn off");
 
     expect(await screen.findByRole("button", { name: "Turn on sync…" })).toBeInTheDocument();
-    expect(syncTurnOff).toHaveBeenCalledWith("device pw");
+    expect(syncTurnOff).toHaveBeenCalledWith("t1", "device pw", true);
+  });
+
+  it("can remove the accounts of a target from this device when turning it off", async () => {
+    const { api, user } = on();
+
+    await click(user, "Turn off Sync");
+    await user.click(screen.getByLabelText("Remove them from this device"));
+    await user.type(screen.getByLabelText("Device password"), "device pw");
+    await click(user, "Turn off");
+
+    expect(api.syncTurnOff).toHaveBeenCalledWith("t1", "device pw", false);
   });
 
   it("clears a wrong device password and stays on", async () => {
     const { user } = on({ syncTurnOff: vi.fn().mockRejectedValue(refusal("wrong_password")) });
 
-    await click(user, "Turn off sync…");
+    await click(user, "Turn off Sync");
     await user.type(screen.getByLabelText("Device password"), "nope{enter}");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Wrong password.");
@@ -369,5 +423,92 @@ describe("the sync screen", () => {
     open({ syncStatus: vi.fn().mockRejectedValue(refusal("storage_failed")) });
 
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be read or written");
+  });
+});
+
+describe("several sync targets", () => {
+  const WORK = { id: "t2", name: "Employer", location: "//work/vault.mfasync", is_default: false };
+  const TWO = { enabled: true, location: FILE, targets: [TARGET, WORK] };
+  const two = (overrides: Partial<VaultApi> = {}) =>
+    open({ syncStatus: vi.fn().mockResolvedValue(TWO), ...overrides });
+
+  it("lists every target with its file, and marks the default", async () => {
+    two();
+
+    expect(await screen.findByRole("region", { name: "Sync Employer" })).toHaveTextContent(
+      "//work/vault.mfasync",
+    );
+    expect(screen.getByRole("region", { name: "Sync Sync" })).toHaveTextContent("Default");
+    expect(screen.getByRole("region", { name: "Sync Employer" })).not.toHaveTextContent("Default");
+  });
+
+  it("acts on the target whose button was pressed", async () => {
+    const { api, user } = two();
+
+    await click(user, "Show the sync secret of Employer");
+    await user.type(screen.getByLabelText("Device password"), "device pw{enter}");
+
+    await screen.findByLabelText("Sync secret");
+    expect(api.syncRevealSecret).toHaveBeenCalledWith("t2", "device pw");
+  });
+
+  it("makes another target the default", async () => {
+    const { api, user } = two();
+
+    await click(user, "Make Employer the default");
+
+    expect(api.syncSetDefault).toHaveBeenCalledWith("t2");
+  });
+
+  it("offers no choice of default while there is only one target", async () => {
+    open({ syncStatus: vi.fn().mockResolvedValue(ON) });
+    await screen.findByText(FILE);
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /the default/ })).not.toBeInTheDocument();
+  });
+
+  it("renames a target", async () => {
+    const { api, user } = two();
+
+    await click(user, "Rename Employer");
+    const name = screen.getByLabelText("Name of this sync");
+    expect(name).toHaveValue("Employer");
+    await user.clear(name);
+    await user.type(name, "Work");
+    await click(user, "Save name");
+
+    expect(api.syncRename).toHaveBeenCalledWith("t2", "Work");
+  });
+
+  it("shows why a name was refused", async () => {
+    const { user } = two({
+      syncRename: vi.fn().mockRejectedValue(refusal("invalid_input", "a sync name is too long")),
+    });
+
+    await click(user, "Rename Employer");
+    await click(user, "Save name");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("too long");
+  });
+
+  it("names the targets that could not be synced while the others were", async () => {
+    const failed = [{ target: "t2", name: "Employer", code: "sync_file_missing" }];
+    const { user } = two({ syncNow: vi.fn().mockResolvedValue(outcome({ wrote: true, failed })) });
+
+    await click(user, "Sync now");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Employer could not be synced. The sync file is not where it was expected.",
+    );
+    expect(screen.getByText("This device's changes are now in the file.")).toBeInTheDocument();
+  });
+
+  it("adds another sync file, or joins another, from one place", async () => {
+    const { user } = two();
+
+    await click(user, "Add another sync…");
+    expect(await screen.findByRole("button", { name: "Choose where to keep the file…" })).toBeEnabled();
+    await click(user, "Join an existing sync file…");
+    expect(await screen.findByRole("button", { name: "Choose the sync file…" })).toBeEnabled();
   });
 });

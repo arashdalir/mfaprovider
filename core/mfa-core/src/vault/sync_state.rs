@@ -9,8 +9,13 @@ use zeroize::Zeroizing;
 use super::sync_file::{LockId, MasterKey, SyncId};
 use super::sync_secret::SyncSecret;
 
+/// The name a target has until the user chooses one.
+pub const DEFAULT_SYNC_NAME: &str = "Sync";
+
 #[derive(PartialEq, Eq)]
 pub struct SyncState {
+    /// What the user calls this target ("Work", "Private"); never shared.
+    pub name: String,
     pub sync_id: SyncId,
     pub master_key: MasterKey,
     pub sync_secret: SyncSecret,

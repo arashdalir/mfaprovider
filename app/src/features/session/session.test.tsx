@@ -103,13 +103,61 @@ describe("UnlockScreen", () => {
     expect(screen.queryByRole("button", { name: /fingerprint/ })).not.toBeInTheDocument();
   });
 
-  it("unlocks with the fingerprint button", async () => {
+  const cancelled = () => new IpcCallError({ code: "biometric_cancelled", message: null });
+
+  it("asks for the fingerprint by itself and unlocks", async () => {
     const api = fakeApi({ biometricStatus: bio({}) });
     const onUnlocked = vi.fn();
     render(withApi(api, <UnlockScreen onUnlocked={onUnlocked} />));
-    await userEvent.click(await screen.findByRole("button", { name: /fingerprint/ }));
     await waitFor(() => expect(onUnlocked).toHaveBeenCalled());
-    expect(api.unlockWithBiometric).toHaveBeenCalled();
+    expect(api.unlockWithBiometric).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the password box and the button when the automatic prompt is cancelled", async () => {
+    const api = fakeApi({
+      biometricStatus: bio({}),
+      unlockWithBiometric: vi
+        .fn()
+        .mockRejectedValueOnce(cancelled())
+        .mockResolvedValue(undefined),
+    });
+    const onUnlocked = vi.fn();
+    render(withApi(api, <UnlockScreen onUnlocked={onUnlocked} />));
+    await waitFor(() => expect(api.unlockWithBiometric).toHaveBeenCalledTimes(1));
+    const button = await screen.findByRole("button", { name: /fingerprint/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Device password")).toBeEnabled();
+
+    await userEvent.click(button);
+    await waitFor(() => expect(onUnlocked).toHaveBeenCalled());
+  });
+
+  it("asks once more each time the app comes back", async () => {
+    const api = fakeApi({
+      biometricStatus: bio({}),
+      unlockWithBiometric: vi.fn().mockRejectedValue(cancelled()),
+    });
+    render(withApi(api, <UnlockScreen onUnlocked={vi.fn()} />));
+    await waitFor(() => expect(api.unlockWithBiometric).toHaveBeenCalledTimes(1));
+
+    const state = vi.spyOn(document, "visibilityState", "get");
+    state.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    state.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await waitFor(() => expect(api.unlockWithBiometric).toHaveBeenCalledTimes(2));
+    state.mockRestore();
+  });
+
+  it("does not ask by itself while the app is out of sight", async () => {
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const api = fakeApi({ biometricStatus: bio({}) });
+    render(withApi(api, <UnlockScreen onUnlocked={vi.fn()} />));
+    await screen.findByRole("button", { name: /fingerprint/ });
+    expect(api.unlockWithBiometric).not.toHaveBeenCalled();
+    state.mockRestore();
   });
 
   it("asks for the password instead when it is due", async () => {
@@ -118,13 +166,19 @@ describe("UnlockScreen", () => {
     expect(screen.queryByRole("button", { name: /fingerprint/ })).not.toBeInTheDocument();
   });
 
+  it("does not ask by itself when the password is due", async () => {
+    const api = fakeApi({ biometricStatus: bio({ password_due: true }) });
+    render(withApi(api, <UnlockScreen onUnlocked={vi.fn()} />));
+    expect(await screen.findByText(/type your password once/)).toBeInTheDocument();
+    expect(api.unlockWithBiometric).not.toHaveBeenCalled();
+  });
+
   it("shows why a fingerprint unlock failed and re-reads the status", async () => {
     const api = fakeApi({
       biometricStatus: bio({}),
       unlockWithBiometric: vi.fn().mockRejectedValue(new IpcCallError({ code: "biometric_invalidated", message: null })),
     });
     render(withApi(api, <UnlockScreen onUnlocked={vi.fn()} />));
-    await userEvent.click(await screen.findByRole("button", { name: /fingerprint/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/switched off/);
     await waitFor(() => expect(api.biometricStatus).toHaveBeenCalledTimes(2));
   });

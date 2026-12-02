@@ -30,6 +30,7 @@ const entry: EntryView = {
   icon: null,
   tags: ["work", "mail"],
   notes: "note",
+  folder_id: null,
   params: { digits: "8" },
   created_at_ms: 0,
   updated_at_ms: 0,

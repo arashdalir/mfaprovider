@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- a code timer ring, three quarters full -->
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="56"/>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#ffffff" stroke-width="56" stroke-linecap="round"
+          stroke-dasharray="1413 1885" transform="rotate(-90 512 512)"/>
+  <!-- a keyhole -->
+  <circle cx="512" cy="470" r="62" fill="#ffffff"/>
+  <path d="M480 500 h64 l26 150 h-116 z" fill="#ffffff"/>
+</svg>

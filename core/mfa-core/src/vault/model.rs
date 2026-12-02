@@ -87,6 +87,25 @@ pub struct Entry {
     pub icon: Option<String>,
     pub tags: Vec<String>,
     pub notes: String,
+    /// The folder this account is in; `None`, or a folder that is not there, means no folder.
+    pub folder: Option<EntryId>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub extra: Extra,
+}
+
+/// A folder that groups accounts (ADR-0030). Its id is a UUID like an account's, so deleting
+/// one leaves a [`Tombstone`] like deleting an account does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Folder {
+    pub id: EntryId,
+    pub name: String,
+    /// A name from the palette the screens offer; kept as text so the palette can grow.
+    pub color: String,
+    /// A name from the icon set the screens offer; kept as text so the set can grow.
+    pub icon: String,
+    /// A folder this one is in. The format allows nesting; the screens show one level.
+    pub parent: Option<EntryId>,
     pub created_at: i64,
     pub updated_at: i64,
     pub extra: Extra,
@@ -99,15 +118,33 @@ pub struct Tombstone {
     pub deleted_at: i64,
 }
 
+/// Where this device keeps a top-level folder, or an account outside folders, when the user has
+/// said so (ADR-0034). Anything not said follows the device's default target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// In no sync file at all.
+    Local,
+    /// In the file of the sync target with this id.
+    Target(super::sync_file::SyncId),
+}
+
 /// Everything inside the encrypted body. Entry order is display order.
 #[derive(Debug, PartialEq)]
 pub struct VaultData {
     pub created_at: i64,
     pub updated_at: i64,
     pub entries: Vec<Entry>,
+    pub folders: Vec<Folder>,
+    /// Records of a type this version does not know, kept as they are so saving never drops
+    /// them (ADR-0030).
+    pub unknown_items: Vec<Value>,
     pub tombstones: Vec<Tombstone>,
-    /// This device's sync settings; `None` while sync is off. Never shared.
-    pub sync: Option<SyncState>,
+    /// This device's sync targets, one per sync file it has joined (ADR-0034); empty while sync
+    /// is off. Never shared.
+    pub syncs: Vec<SyncState>,
+    /// Where this device keeps records the user has placed (ADR-0034); never shared. A record
+    /// inside a folder follows the folder unless it has a place of its own.
+    pub placements: BTreeMap<EntryId, Placement>,
     pub extra: Extra,
 }
 
@@ -118,8 +155,11 @@ impl VaultData {
             created_at: now_ms,
             updated_at: now_ms,
             entries: Vec::new(),
+            folders: Vec::new(),
+            unknown_items: Vec::new(),
             tombstones: Vec::new(),
-            sync: None,
+            syncs: Vec::new(),
+            placements: BTreeMap::new(),
             extra: Extra::new(),
         }
     }
@@ -224,6 +264,7 @@ mod tests {
             icon: None,
             tags: Vec::new(),
             notes: String::new(),
+            folder: None,
             created_at: 0,
             updated_at: 0,
             extra: Extra::new(),

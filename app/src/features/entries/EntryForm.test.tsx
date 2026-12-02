@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -38,6 +38,7 @@ const entry: EntryView = {
   icon: null,
   tags: ["work"],
   notes: "n",
+  folder_id: null,
   params: { digits: "8" },
   created_at_ms: 0,
   updated_at_ms: 0,
@@ -335,5 +336,48 @@ describe("warning about an account that is already there", () => {
     open({ entry }, { checkDuplicate: vi.fn().mockResolvedValue(sameAccount) });
     await screen.findByLabelText("Issuer");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("choosing the folder of an account", () => {
+  const folders = [
+    { id: "f1", name: "Work", color: "blue", icon: "briefcase", account_count: 1 },
+    { id: "f2", name: "Games", color: "red", icon: "games", account_count: 0 },
+  ];
+
+  it("offers no choice while there are no folders", async () => {
+    open({ entry });
+    await screen.findByLabelText("Issuer");
+    expect(screen.queryByLabelText("Folder")).not.toBeInTheDocument();
+  });
+
+  it("puts the account in the chosen folder when saved", async () => {
+    const { api, onDone } = open({ entry }, { listFolders: vi.fn().mockResolvedValue(folders) });
+
+    await userEvent.selectOptions(await screen.findByLabelText("Folder"), "Games");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(api.putEntryInFolder).toHaveBeenCalledWith("abc", "f2");
+  });
+
+  it("takes the account out of its folder with no folder", async () => {
+    const inside = { ...entry, folder_id: "f1" };
+    const { api } = open({ entry: inside }, { listFolders: vi.fn().mockResolvedValue(folders) });
+
+    const picker = await screen.findByLabelText("Folder");
+    expect(picker).toHaveValue("f1");
+    await userEvent.selectOptions(picker, "No folder");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.putEntryInFolder).toHaveBeenCalledWith("abc", null));
+  });
+
+  it("does not move an account that stays where it is", async () => {
+    const { api, onDone } = open({ entry }, { listFolders: vi.fn().mockResolvedValue(folders) });
+    await screen.findByLabelText("Folder");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(api.putEntryInFolder).not.toHaveBeenCalled();
   });
 });

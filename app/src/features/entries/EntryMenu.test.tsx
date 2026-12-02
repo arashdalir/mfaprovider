@@ -16,6 +16,7 @@ const github: EntryView = {
   icon: null,
   tags: [],
   notes: "",
+  folder_id: null,
   params: {},
   created_at_ms: 0,
   updated_at_ms: 0,
@@ -38,7 +39,7 @@ async function openMenu(entry: EntryView = github, overrides: Partial<VaultApi> 
   const onEdit = vi.fn();
   render(
     <ApiContext.Provider value={api}>
-      <EntryList copy={copy} onEdit={onEdit} />
+      <EntryList copy={copy} onEdit={onEdit} onEditFolder={vi.fn()} />
     </ApiContext.Provider>,
   );
   const browserMenuAllowed = fireEvent.contextMenu(await screen.findByText("GitHub · alice"));
@@ -53,7 +54,7 @@ describe("an account's context menu", () => {
   it("replaces the browser's menu with the account's actions", async () => {
     const { browserMenuAllowed } = await openMenu();
     expect(browserMenuAllowed).toBe(false);
-    expect(items()).toEqual(["Copy code", "Show code", "Edit…", "Show secret key…", "Delete…"]);
+    expect(items()).toEqual(["Copy code", "Show code", "Select", "Edit…", "Show secret key…", "Delete…"]);
   });
 
   it("copies the code", async () => {
@@ -75,7 +76,7 @@ describe("an account's context menu", () => {
   it("offers no show or hide when codes are always shown", async () => {
     window.localStorage.setItem("mfa-settings", JSON.stringify({ hideCodes: false }));
     await openMenu();
-    expect(items()).toEqual(["Copy code", "Edit…", "Show secret key…", "Delete…"]);
+    expect(items()).toEqual(["Copy code", "Select", "Edit…", "Show secret key…", "Delete…"]);
   });
 
   it("moves a counter-based account to its next code", async () => {
@@ -86,7 +87,7 @@ describe("an account's context menu", () => {
 
   it("offers nothing about codes for a type it cannot compute", async () => {
     await openMenu(unsupported);
-    expect(items()).toEqual(["Edit…", "Show secret key…", "Delete…"]);
+    expect(items()).toEqual(["Select", "Edit…", "Show secret key…", "Delete…"]);
   });
 
   it.each([

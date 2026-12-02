@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { FolderView } from "@/ipc/generated/FolderView";
 import { useApi } from "@/ipc/api-context";
 import type {
   DraftView,
@@ -90,6 +91,7 @@ function FormBody({
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(startWith === "delete");
   const [duplicate, setDuplicate] = useState<DuplicateView | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(entry?.folder_id ?? null);
 
   useEffect(() => {
     if (!draft) {
@@ -153,7 +155,12 @@ function FormBody({
       return;
     }
     if (entry) {
-      void perform(() => api.editEntry(entry.id, toChangesRequest(baseline, values, supported)));
+      void perform(async () => {
+        await api.editEntry(entry.id, toChangesRequest(baseline, values, supported));
+        if (folderId !== entry.folder_id) {
+          await api.putEntryInFolder(entry.id, folderId);
+        }
+      });
     } else if (duplicate === null) {
       void addUnlessDuplicate();
     } else {
@@ -192,6 +199,8 @@ function FormBody({
         ) : (
           <p className="text-sm text-muted-foreground">Type: {typeLabel(values.otpType)}</p>
         )}
+
+        {entry && <FolderPicker value={folderId} onChange={setFolderId} />}
 
         <TextField id="issuer" label="Issuer" value={values.issuer} onChange={(issuer) => change({ issuer })} />
         <TextField id="account" label="Account" value={values.account} onChange={(account) => change({ account })} />
@@ -300,6 +309,50 @@ function FormBody({
         )}
       </form>
       {entry && <RevealSecret entryId={entry.id} startAsking={startWith === "reveal"} />}
+    </div>
+  );
+}
+
+/** Which folder the account is in. Not shown while there is no folder to choose. */
+function FolderPicker({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (folderId: string | null) => void;
+}) {
+  const api = useApi();
+  const [folders, setFolders] = useState<FolderView[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listFolders()
+      .then((found) => !cancelled && setFolders(found))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  if (folders.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor="folder">Folder</Label>
+      <select
+        id="folder"
+        className="rounded-md border bg-background px-2 py-2"
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}
+      >
+        <option value="">No folder</option>
+        {folders.map((folder) => (
+          <option key={folder.id} value={folder.id}>
+            {folder.name}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

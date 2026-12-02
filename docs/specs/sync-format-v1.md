@@ -44,11 +44,12 @@ The same bounds as the vault format: writers use at least 19456 KiB, 2 iteration
 
 ## Payload (CBOR; text keys, deterministic order)
 ```
-{ "v": 1,
+{ "v": 2,
   "revision": <unsigned, 1 or more>,
-  "vault": { "created_at": ..., "updated_at": ..., "entries": [...], "tombstones": [...] } }
+  "vault": { "created_at": ..., "updated_at": ..., "items": [...], "tombstones": [...] } }
 ```
-- `vault` has the fields and entry layout of the vault payload, without its `v`. Unknown fields are preserved.
+- `vault` has the fields and item layout of the [version 2 vault payload](vault-format-v2.md), without its `v`. Unknown fields are preserved. The payload's `"v"` is the version of that layout; a file with `"v": 1` (accounts under `entries`) is still read and migrated, and written back as version 2.
+- **A device that does not know version 2 refuses the file**, says that the file is newer and the app must be updated, and changes nothing (ADR-0030). Its own vault keeps working.
 - The local vault's sync settings (below) are **never** part of it.
 - `revision`: a writer stores one more than the largest of the revision it read and the highest it has ever seen.
 - A `"v"` higher than the reader supports: refuse to open, never rewrite.
@@ -75,3 +76,6 @@ That it is an mfa-provider sync file, its `sync_id`, the Argon2 settings, and it
 
 ## Golden vector
 To be added with the implementation: fixed password, secret, keys, nonces and payload giving fixed file bytes.
+
+## Note on payload versions (2026-12-02, ADR-0034)
+The vault payload moved to version 3 for the local vault only (a list of sync targets, see [vault-format-v3.md](vault-format-v3.md)). The sync file's payload `"v"` is **not** kept in step with it: it stays at 2, because the shared vault data did not change. A reader of this file accepts payload versions 1 and 2 and refuses higher ones.

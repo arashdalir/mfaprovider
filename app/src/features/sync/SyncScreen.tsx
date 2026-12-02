@@ -13,6 +13,7 @@ import { SyncOverview } from "./SyncOverview";
 import { TurnOnSync } from "./TurnOnSync";
 
 type Flow = "turn-on" | "join";
+type Start = (flow: Flow) => void;
 
 export function SyncScreen({ onClose }: { onClose: () => void }) {
   const { status, problem, refresh } = useSyncStatus();
@@ -29,7 +30,13 @@ export function SyncScreen({ onClose }: { onClose: () => void }) {
 
   function content() {
     if (flow === "turn-on") {
-      return <TurnOnSync onDone={() => finishFlow(null)} onCancel={leaveFlow} />;
+      return (
+        <TurnOnSync
+          onDone={() => finishFlow(null)}
+          onCancel={leaveFlow}
+          onJoin={() => setFlow("join")}
+        />
+      );
     }
     if (flow === "join") {
       return <JoinSync onJoined={finishFlow} onCancel={leaveFlow} />;
@@ -37,13 +44,14 @@ export function SyncScreen({ onClose }: { onClose: () => void }) {
     if (status === null) {
       return null;
     }
-    return status.location === null ? (
+    return status.targets.length === 0 ? (
       <SyncOff onStart={setFlow} />
     ) : (
       <SyncOverview
-        location={status.location}
+        targets={status.targets}
         firstReport={firstReport}
-        onTurnedOff={() => {
+        onAdd={() => setFlow("turn-on")}
+        onChanged={() => {
           setFirstReport(null);
           void refresh();
         }}
@@ -65,7 +73,7 @@ export function SyncScreen({ onClose }: { onClose: () => void }) {
   );
 }
 
-function SyncOff({ onStart }: { onStart: (flow: Flow) => void }) {
+function SyncOff({ onStart }: { onStart: Start }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
@@ -74,9 +82,6 @@ function SyncOff({ onStart }: { onStart: (flow: Flow) => void }) {
       </p>
       <Button className="self-start" onClick={() => onStart("turn-on")}>
         Turn on sync…
-      </Button>
-      <Button variant="outline" className="self-start" onClick={() => onStart("join")}>
-        Join a sync file…
       </Button>
     </div>
   );

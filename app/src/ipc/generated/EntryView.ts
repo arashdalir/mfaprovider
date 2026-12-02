@@ -3,6 +3,10 @@ import type { CodeState } from "./CodeState";
 
 export type EntryView = { id: string, otp_type: string, issuer: string, account: string, icon: string | null, tags: Array<string>, notes: string, 
 /**
+ * The folder this account is in, if any.
+ */
+folder_id: string | null, 
+/**
  * Algorithm, digits, period, counter… — settings, not secrets.
  */
 params: { [key in string]: string }, created_at_ms: number, updated_at_ms: number, code: CodeState, };

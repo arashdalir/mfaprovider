@@ -1,6 +1,6 @@
 use ciborium::Value;
 
-use super::model::{Entry, EntryId, Extra, Tombstone, VaultData};
+use super::model::{Entry, EntryId, Extra, Folder, Tombstone, VaultData};
 use crate::otp::Params;
 use crate::secret::Secret;
 
@@ -10,7 +10,8 @@ pub(crate) fn id(last: u8) -> EntryId {
     EntryId::from_bytes(bytes)
 }
 
-/// Two entries (one with an icon and unknown fields), one tombstone, one unknown top-level field.
+/// Two entries (one with an icon, unknown fields and a folder), a folder, a record of a type this
+/// version does not know, one tombstone, one unknown top-level field.
 pub(crate) fn sample_vault() -> VaultData {
     let mut entry_extra = Extra::new();
     entry_extra.insert("future_flag".into(), Value::Bool(true));
@@ -31,6 +32,7 @@ pub(crate) fn sample_vault() -> VaultData {
                 icon: Some("example".into()),
                 tags: vec!["work".into(), "mail".into()],
                 notes: "recovery codes in the safe".into(),
+                folder: Some(id(4)),
                 created_at: 1_700_000_000_000,
                 updated_at: 1_700_000_100_000,
                 extra: entry_extra,
@@ -45,21 +47,52 @@ pub(crate) fn sample_vault() -> VaultData {
                 icon: None,
                 tags: Vec::new(),
                 notes: String::new(),
+                folder: None,
                 created_at: 1_700_000_200_000,
                 updated_at: 1_700_000_200_000,
                 extra: Extra::new(),
             },
         ],
+        folders: vec![Folder {
+            id: id(4),
+            name: "Work".into(),
+            color: "blue".into(),
+            icon: "briefcase".into(),
+            parent: None,
+            created_at: 1_700_000_050_000,
+            updated_at: 1_700_000_060_000,
+            extra: Extra::new(),
+        }],
+        unknown_items: vec![Value::Map(vec![
+            (Value::Text("type".into()), Value::Text("note".into())),
+            (
+                Value::Text("body".into()),
+                Value::Text("from a newer app".into()),
+            ),
+        ])],
         tombstones: vec![Tombstone {
             id: id(3),
             deleted_at: 1_700_000_400_000,
         }],
-        sync: None,
+        syncs: Vec::new(),
+        placements: std::collections::BTreeMap::new(),
         extra: vault_extra,
     }
 }
 
 use super::rng::Rng;
+
+/// What a version-1 file of [`sample_vault`] holds: no folders, no typed records.
+pub(crate) fn sample_vault_v1() -> VaultData {
+    let mut vault = sample_vault();
+    vault.folders.clear();
+    vault.unknown_items.clear();
+    vault
+        .entries
+        .iter_mut()
+        .for_each(|entry| entry.folder = None);
+    vault
+}
 
 /// Deterministic "randomness": every requested byte is the next value of a counter.
 pub(crate) struct CountingRng(pub(crate) u8);
@@ -120,6 +153,7 @@ pub(crate) fn entry(number: u8) -> Entry {
         icon: None,
         tags: Vec::new(),
         notes: String::new(),
+        folder: None,
         created_at: 0,
         updated_at: 0,
         extra: Extra::new(),
@@ -128,6 +162,7 @@ pub(crate) fn entry(number: u8) -> Entry {
 
 pub(crate) fn sync_state(location: &str) -> super::sync_state::SyncState {
     super::sync_state::SyncState {
+        name: super::sync_state::DEFAULT_SYNC_NAME.to_owned(),
         sync_id: [0x51; 16],
         master_key: zeroize::Zeroizing::new([0x52; 32]),
         sync_secret: super::sync_secret::SyncSecret::from_bytes([0x53; 16]),

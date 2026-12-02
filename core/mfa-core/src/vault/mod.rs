@@ -5,8 +5,10 @@ mod codes;
 mod container;
 mod entries;
 mod error;
+mod folders;
 mod kdf;
 mod merge;
+mod migrate;
 mod model;
 mod payload;
 mod rng;
@@ -15,6 +17,7 @@ mod storage;
 mod sync_file;
 mod sync_secret;
 mod sync_state;
+mod targets;
 #[cfg(test)]
 mod test_support;
 
@@ -23,9 +26,10 @@ pub use codes::{CodeOutcome, EntryCode};
 pub use container::{create, open, open_with_key, OpenedVault, VAULT_KEY_LENGTH};
 pub use entries::{EntryChanges, EntryError, ImportOp, NewEntry};
 pub use error::VaultError;
+pub use folders::{FolderChanges, NewFolder, MAX_FOLDER_NAME_CHARS};
 pub use kdf::{run_kdf_benchmark, tune_kdf_params, KdfParams};
 pub use merge::{merge, Merged};
-pub use model::{Entry, EntryId, Extra, Tombstone, VaultData};
+pub use model::{Entry, EntryId, Extra, Folder, Placement, Tombstone, VaultData};
 pub use rng::Rng;
 pub use session::{
     JoinPreview, LockPolicy, PendingJoin, PendingMove, PendingSyncSetup, SessionError, SyncError,
@@ -38,3 +42,4 @@ pub use sync_file::{
 };
 pub use sync_secret::{SyncSecret, SyncSecretError, SYNC_SECRET_LENGTH};
 pub use sync_state::{ProviderConfig, SyncState};
+pub use targets::LeaveRecords;

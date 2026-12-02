@@ -200,6 +200,15 @@ pub fn open_with_password(
     Ok((master_key, opened))
 }
 
+/// A payload written by a newer version of the app is not damage: this app has to be updated
+/// (ADR-0030). Anything else wrong with the payload is damage.
+fn payload_problem(error: VaultError) -> SyncFileError {
+    match error {
+        VaultError::UnsupportedPayloadVersion(_) => SyncFileError::Unsupported,
+        other => other.into(),
+    }
+}
+
 fn open_body(parsed: Parsed<'_>, master_key: &MasterKey) -> Result<OpenedSyncFile, SyncFileError> {
     let padded = decrypt(
         master_key,
@@ -208,7 +217,8 @@ fn open_body(parsed: Parsed<'_>, master_key: &MasterKey) -> Result<OpenedSyncFil
         parsed.body,
     )
     .ok_or(SyncFileError::Damaged)?;
-    let (revision, data) = payload::decode_shared(payload::unpad(&padded)?)?;
+    let (revision, data) =
+        payload::decode_shared(payload::unpad(&padded)?).map_err(payload_problem)?;
     Ok(OpenedSyncFile {
         header: parsed.header,
         revision,
@@ -413,6 +423,18 @@ mod tests {
     }
 
     #[test]
+    fn a_payload_from_a_newer_app_is_a_matter_of_updating_not_of_damage() {
+        assert_eq!(
+            payload_problem(VaultError::UnsupportedPayloadVersion(3)),
+            SyncFileError::Unsupported
+        );
+        assert!(matches!(
+            payload_problem(VaultError::InvalidPayload("x".into())),
+            SyncFileError::Vault(_)
+        ));
+    }
+
+    #[test]
     fn foreign_newer_truncated_and_costly_files_are_refused_before_any_key_work() {
         let file = file();
         assert_eq!(
@@ -453,7 +475,7 @@ mod tests {
     fn golden_vector() {
         assert_eq!(
             hex(&Sha256::digest(file())),
-            "9fc08b9f09d41f3260cea3b45143009070ee0c4fa31091b02d747d683cb83139"
+            "2f7e26b1a61ec2b142ad5856d1f8facbc3c934486fd6997685387ead5005636a"
         );
     }
 }

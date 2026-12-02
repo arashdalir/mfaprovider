@@ -127,6 +127,20 @@
   html {
     @apply font-sans;
     }
+  /* The app is not a document: a long press or a drag selects nothing. Fields stay editable and
+     revealed secrets (shown in <code>) stay selectable so they can be copied by hand. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    }
+  input,
+  textarea,
+  code,
+  code * {
+    -webkit-user-select: text;
+    user-select: text;
+    }
 }
 /* Password boxes have the app's own eye button (ADR-0023). */
 input::-ms-reveal {

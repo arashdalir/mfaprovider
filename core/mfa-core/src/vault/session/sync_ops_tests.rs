@@ -15,6 +15,112 @@ const SYNC_PASSWORD: &str = "a long sync passphrase";
 const HERE: &str = "cloud/vault.mfasync";
 const THERE: &str = "/cloud/moved.mfasync";
 
+/// These tests have one target; its operations without naming it.
+trait OnlyTarget {
+    fn only(&mut self) -> SyncId;
+    fn sync_only(&mut self, file: &[u8]) -> Result<SyncStep, SyncError>;
+    fn provider_only(&mut self) -> Result<ProviderConfig, SyncError>;
+    fn prepare_new_master_key_only(
+        &mut self,
+        device_password: &str,
+        sync_password: &str,
+        provider: ProviderConfig,
+        kdf: KdfParams,
+    ) -> Result<PendingSyncSetup, SyncError>;
+    fn prepare_move_only(
+        &mut self,
+        device_password: &str,
+        provider: ProviderConfig,
+    ) -> Result<PendingMove, SyncError>;
+    fn disable_only(&mut self, device_password: &str) -> Result<(), SyncError>;
+    fn reveal_only(&mut self, device_password: &str) -> Result<SyncSecret, SyncError>;
+    fn change_sync_password_only(
+        &mut self,
+        device_password: &str,
+        file: &[u8],
+        new_password: &str,
+        kdf: KdfParams,
+    ) -> Result<SyncStep, SyncError>;
+    fn replacement_sync_file_only(
+        &mut self,
+        device_password: &str,
+        sync_password: &str,
+        found: Option<&[u8]>,
+        kdf: KdfParams,
+    ) -> Result<Upload, SyncError>;
+}
+
+impl<S: Storage, C: Clock, R: Rng> OnlyTarget for VaultSession<S, C, R> {
+    fn only(&mut self) -> SyncId {
+        self.data()
+            .ok()
+            .and_then(VaultData::default_target)
+            .unwrap_or([0; SYNC_ID_LENGTH])
+    }
+
+    fn sync_only(&mut self, file: &[u8]) -> Result<SyncStep, SyncError> {
+        let target = self.only();
+        self.sync(target, file)
+    }
+
+    fn provider_only(&mut self) -> Result<ProviderConfig, SyncError> {
+        let target = self.only();
+        self.sync_provider(target)
+    }
+
+    fn prepare_new_master_key_only(
+        &mut self,
+        device_password: &str,
+        sync_password: &str,
+        provider: ProviderConfig,
+        kdf: KdfParams,
+    ) -> Result<PendingSyncSetup, SyncError> {
+        let target = self.only();
+        self.prepare_new_master_key(target, device_password, sync_password, provider, kdf)
+    }
+
+    fn prepare_move_only(
+        &mut self,
+        device_password: &str,
+        provider: ProviderConfig,
+    ) -> Result<PendingMove, SyncError> {
+        let target = self.only();
+        self.prepare_move(target, device_password, provider)
+    }
+
+    fn disable_only(&mut self, device_password: &str) -> Result<(), SyncError> {
+        let target = self.only();
+        self.disable_sync(target, device_password, LeaveRecords::Keep)
+    }
+
+    fn reveal_only(&mut self, device_password: &str) -> Result<SyncSecret, SyncError> {
+        let target = self.only();
+        self.reveal_sync_secret(target, device_password)
+    }
+
+    fn change_sync_password_only(
+        &mut self,
+        device_password: &str,
+        file: &[u8],
+        new_password: &str,
+        kdf: KdfParams,
+    ) -> Result<SyncStep, SyncError> {
+        let target = self.only();
+        self.change_sync_password(target, device_password, file, new_password, kdf)
+    }
+
+    fn replacement_sync_file_only(
+        &mut self,
+        device_password: &str,
+        sync_password: &str,
+        found: Option<&[u8]>,
+        kdf: KdfParams,
+    ) -> Result<Upload, SyncError> {
+        let target = self.only();
+        self.replacement_sync_file(target, device_password, sync_password, found, kdf)
+    }
+}
+
 struct Device {
     session: VaultSession<MemoryStorage, FakeClock, CountingRng>,
     storage: MemoryStorage,
@@ -105,7 +211,7 @@ impl Device {
 
     /// One round including the write; returns whether anything was written.
     fn sync(&mut self, cloud: &mut Vec<u8>) -> (bool, SyncStep) {
-        let step = self.session.sync(cloud).unwrap();
+        let step = self.session.sync_only(cloud).unwrap();
         let summary = SyncStep {
             upload: None,
             ..step
@@ -126,7 +232,7 @@ impl Device {
     fn new_master_key(&mut self, location: &str) -> (Vec<u8>, SyncSecret) {
         let pending = self
             .session
-            .prepare_new_master_key(&self.password, SYNC_PASSWORD, at(location), kdf())
+            .prepare_new_master_key_only(&self.password, SYNC_PASSWORD, at(location), kdf())
             .unwrap();
         let (file, secret) = (pending.file().to_vec(), pending.sync_secret().clone());
         self.session.commit_new_sync(pending).unwrap();
@@ -134,12 +240,16 @@ impl Device {
     }
 
     fn repair(&mut self, found: Option<&[u8]>) -> Result<Upload, SyncError> {
-        self.session
-            .replacement_sync_file(&self.password, "another long passphrase", found, kdf())
+        self.session.replacement_sync_file_only(
+            &self.password,
+            "another long passphrase",
+            found,
+            kdf(),
+        )
     }
 
     fn entries_in(&mut self, file: &[u8]) -> usize {
-        let sync = self.session.data().unwrap().sync.as_ref().unwrap();
+        let sync = self.session.data().unwrap().syncs.first().unwrap();
         let opened = open_with_master_key(&sync.sync_id, &sync.master_key, file).unwrap();
         opened.data.entries.len()
     }
@@ -181,22 +291,26 @@ fn turning_sync_on_changes_nothing_until_it_is_committed() {
         .prepare_new_sync(SYNC_PASSWORD, at(HERE), kdf())
         .unwrap();
     assert_eq!(first.storage.bytes(), before);
-    assert_eq!(first.session.sync_status(), Ok(None));
+    assert_eq!(first.session.sync_statuses(), Ok(vec![]));
     assert!(open_with_password(SYNC_PASSWORD, pending.sync_secret(), pending.file()).is_ok());
     first.session.commit_new_sync(pending).unwrap();
+    let id = first.session.only();
     let expected = SyncStatus {
+        id,
+        name: DEFAULT_SYNC_NAME.into(),
+        is_default: true,
         provider_kind: "file".into(),
         highest_revision: 1,
     };
-    assert_eq!(first.session.sync_status(), Ok(Some(expected)));
+    assert_eq!(first.session.sync_statuses(), Ok(vec![expected]));
 }
 
 #[test]
 fn the_provider_settings_are_given_back_to_whoever_reads_and_writes_the_file() {
     let mut first = device(1, &FakeClock::new());
-    assert_eq!(first.session.sync_provider(), Err(SyncError::NotEnabled));
+    assert_eq!(first.session.provider_only(), Err(SyncError::NotEnabled));
     first.turn_on(HERE);
-    assert_eq!(first.session.sync_provider(), Ok(at(HERE)));
+    assert_eq!(first.session.provider_only(), Ok(at(HERE)));
 }
 
 #[test]
@@ -233,7 +347,7 @@ fn joining_keeps_the_device_password_and_the_settings_survive_a_lock() {
     let mut pair = pair();
     pair.second.session.lock();
     pair.second.session.unlock(&pair.second.password).unwrap();
-    assert!(pair.second.session.sync_status().unwrap().is_some());
+    assert_eq!(pair.second.session.sync_statuses().unwrap().len(), 1);
     assert!(!pair.second.sync(&mut pair.cloud).0);
 }
 
@@ -320,7 +434,7 @@ fn a_round_with_nothing_new_writes_neither_the_file_nor_the_vault() {
     let mut pair = pair();
     pair.first.sync(&mut pair.cloud);
     let before = pair.first.storage.bytes();
-    let step = pair.first.session.sync(&pair.cloud).unwrap();
+    let step = pair.first.session.sync_only(&pair.cloud).unwrap();
     let nothing = SyncStep {
         upload: None,
         local_changed: false,
@@ -339,8 +453,8 @@ fn a_change_lost_to_another_devices_upload_comes_back() {
     pair.second.add("from-second");
     // Both read the same version, so the second write replaces the first.
     let read = pair.cloud.clone();
-    let first_step = pair.first.session.sync(&read).unwrap();
-    let second_step = pair.second.session.sync(&read).unwrap();
+    let first_step = pair.first.session.sync_only(&read).unwrap();
+    let second_step = pair.second.session.sync_only(&read).unwrap();
     pair.first.write(&mut pair.cloud, first_step.upload);
     pair.second.write(&mut pair.cloud, second_step.upload);
     pair.first.sync(&mut pair.cloud);
@@ -369,20 +483,23 @@ fn an_upload_that_was_never_written_is_offered_again() {
     let lost = pair
         .first
         .session
-        .sync(&pair.cloud)
+        .sync_only(&pair.cloud)
         .unwrap()
         .upload
         .unwrap();
     let again = pair
         .first
         .session
-        .sync(&pair.cloud)
+        .sync_only(&pair.cloud)
         .unwrap()
         .upload
         .unwrap();
     assert_eq!(again.revision, lost.revision);
     pair.first.sync(&mut pair.cloud);
-    assert_eq!(pair.first.session.sync(&pair.cloud).unwrap().upload, None);
+    assert_eq!(
+        pair.first.session.sync_only(&pair.cloud).unwrap().upload,
+        None
+    );
 }
 
 #[test]
@@ -391,7 +508,7 @@ fn a_damaged_file_changes_nothing() {
     let last = pair.cloud.len() - 1;
     pair.cloud[last] ^= 1;
     let before = pair.first.storage.bytes();
-    let result = pair.first.session.sync(&pair.cloud);
+    let result = pair.first.session.sync_only(&pair.cloud);
     assert_eq!(result, Err(SyncError::File(SyncFileError::Damaged)));
     assert_eq!(pair.first.storage.bytes(), before);
 }
@@ -417,7 +534,7 @@ fn after_a_password_change_other_devices_carry_on_and_keep_the_new_lock() {
     let step = pair
         .first
         .session
-        .change_sync_password(&pair.first.password, &pair.cloud, new_password, kdf())
+        .change_sync_password_only(&pair.first.password, &pair.cloud, new_password, kdf())
         .unwrap();
     pair.first.write(&mut pair.cloud, step.upload);
     assert!(open_with_password(SYNC_PASSWORD, &pair.secret, &pair.cloud).is_err());
@@ -432,7 +549,7 @@ fn after_a_password_change_other_devices_carry_on_and_keep_the_new_lock() {
 #[test]
 fn a_new_master_key_needs_a_new_place() {
     let mut pair = pair();
-    let same = pair.first.session.prepare_new_master_key(
+    let same = pair.first.session.prepare_new_master_key_only(
         &pair.first.password,
         SYNC_PASSWORD,
         at(HERE),
@@ -442,12 +559,12 @@ fn a_new_master_key_needs_a_new_place() {
 }
 
 #[test]
-fn turning_sync_on_again_is_refused_while_it_is_on() {
+fn joining_the_same_sync_twice_is_refused() {
     let mut pair = pair();
     let again =
         pair.first
             .session
-            .prepare_new_sync(SYNC_PASSWORD, at("cloud/other.mfasync"), kdf());
+            .prepare_join(&pair.cloud, pair.secret.clone(), SYNC_PASSWORD, at(HERE));
     assert_eq!(again.unwrap_err(), SyncError::AlreadyEnabled);
 }
 
@@ -457,7 +574,7 @@ fn a_new_master_key_needs_sync_to_be_on() {
     let refused =
         first
             .session
-            .prepare_new_master_key(&first.password, SYNC_PASSWORD, at(HERE), kdf());
+            .prepare_new_master_key_only(&first.password, SYNC_PASSWORD, at(HERE), kdf());
     assert_eq!(refused.unwrap_err(), SyncError::NotEnabled);
 }
 
@@ -466,7 +583,7 @@ fn after_a_new_master_key_other_devices_must_join_again() {
     let mut pair = pair();
     let (mut new_cloud, new_secret) = pair.first.new_master_key("cloud/second.mfasync");
     assert_ne!(pair.secret, new_secret);
-    let refused = pair.second.session.sync(&new_cloud);
+    let refused = pair.second.session.sync_only(&new_cloud);
     assert_eq!(refused, Err(SyncError::File(SyncFileError::OtherMasterKey)));
     pair.second.join(&mut new_cloud, &new_secret);
     assert_eq!(pair.second.names(), ["a", "b"]);
@@ -476,12 +593,12 @@ fn after_a_new_master_key_other_devices_must_join_again() {
 fn turning_sync_off_keeps_the_accounts_and_forgets_the_keys() {
     let mut pair = pair();
     let password = pair.first.password.clone();
-    pair.first.session.disable_sync(&password).unwrap();
-    assert_eq!(pair.first.session.sync_status(), Ok(None));
-    let after = pair.first.session.sync(&pair.cloud);
+    pair.first.session.disable_only(&password).unwrap();
+    assert_eq!(pair.first.session.sync_statuses(), Ok(vec![]));
+    let after = pair.first.session.sync_only(&pair.cloud);
     assert_eq!(after, Err(SyncError::NotEnabled));
     assert_eq!(
-        pair.first.session.disable_sync(&password),
+        pair.first.session.disable_only(&password),
         Err(SyncError::NotEnabled)
     );
     assert_eq!(pair.first.names(), ["a", "b"]);
@@ -490,14 +607,11 @@ fn turning_sync_off_keeps_the_accounts_and_forgets_the_keys() {
 #[test]
 fn the_sync_secret_is_shown_only_for_the_device_password() {
     let mut pair = pair();
-    let wrong = pair.first.session.reveal_sync_secret(SYNC_PASSWORD);
+    let wrong = pair.first.session.reveal_only(SYNC_PASSWORD);
     let expected = SyncError::Session(SessionError::Vault(VaultError::UnwrapFailed));
     assert_eq!(wrong, Err(expected));
     let password = pair.first.password.clone();
-    assert_eq!(
-        pair.first.session.reveal_sync_secret(&password),
-        Ok(pair.secret)
-    );
+    assert_eq!(pair.first.session.reveal_only(&password), Ok(pair.secret));
 }
 
 #[test]
@@ -509,15 +623,15 @@ fn changing_anything_about_sync_needs_the_device_password() {
     let wrong = SYNC_PASSWORD;
     let refused = [
         session
-            .change_sync_password(wrong, &pair.cloud, "the new long passphrase", kdf())
+            .change_sync_password_only(wrong, &pair.cloud, "the new long passphrase", kdf())
             .unwrap_err(),
         session
-            .prepare_new_master_key(wrong, SYNC_PASSWORD, at("cloud/second.mfasync"), kdf())
+            .prepare_new_master_key_only(wrong, SYNC_PASSWORD, at("cloud/second.mfasync"), kdf())
             .unwrap_err(),
         session
-            .replacement_sync_file(wrong, SYNC_PASSWORD, None, kdf())
+            .replacement_sync_file_only(wrong, SYNC_PASSWORD, None, kdf())
             .unwrap_err(),
-        session.disable_sync(wrong).unwrap_err(),
+        session.disable_only(wrong).unwrap_err(),
     ];
     let expected = SyncError::Session(SessionError::Vault(VaultError::UnwrapFailed));
     for error in refused {
@@ -578,7 +692,7 @@ fn a_file_from_a_newer_version_is_not_replaced() {
 fn a_locked_vault_refuses_to_sync() {
     let mut pair = pair();
     pair.first.session.lock();
-    let result = pair.first.session.sync(&pair.cloud);
+    let result = pair.first.session.sync_only(&pair.cloud);
     assert_eq!(result, Err(SyncError::Session(SessionError::Locked)));
 }
 
@@ -587,7 +701,7 @@ fn syncing_in_the_background_does_not_delay_the_idle_lock() {
     let mut pair = pair();
     pair.first.session.record_activity();
     pair.clock.advance_secs(200);
-    pair.first.session.sync(&pair.cloud).unwrap();
+    pair.first.session.sync_only(&pair.cloud).unwrap();
     pair.clock.advance_secs(101);
     assert!(!pair.first.session.is_unlocked());
 }
@@ -600,7 +714,7 @@ fn if_the_vault_cannot_be_saved_nothing_is_offered_for_upload() {
     pair.first.add("outgoing");
     pair.second.sync(&mut pair.cloud);
     pair.first.storage.set_failing(true);
-    let result = pair.first.session.sync(&pair.cloud);
+    let result = pair.first.session.sync_only(&pair.cloud);
     assert!(matches!(
         result,
         Err(SyncError::Session(SessionError::Storage(_)))
@@ -610,7 +724,7 @@ fn if_the_vault_cannot_be_saved_nothing_is_offered_for_upload() {
     assert!(pair
         .first
         .session
-        .sync(&pair.cloud)
+        .sync_only(&pair.cloud)
         .unwrap()
         .upload
         .is_some());
@@ -623,13 +737,13 @@ impl Device {
     fn change_password(&mut self, cloud: &mut Vec<u8>, new_password: &str) {
         let step = self
             .session
-            .change_sync_password(&self.password, cloud, new_password, kdf())
+            .change_sync_password_only(&self.password, cloud, new_password, kdf())
             .unwrap();
         self.write(cloud, step.upload);
     }
 
     fn sees_old_password(&mut self, file: &[u8]) -> bool {
-        self.session.sync(file).unwrap().old_password_returned
+        self.session.sync_only(file).unwrap().old_password_returned
     }
 }
 
@@ -660,7 +774,7 @@ fn a_password_change_that_was_never_written_is_not_watched_for() {
     let mut pair = pair();
     pair.first
         .session
-        .change_sync_password(&pair.first.password, &pair.cloud, CHANGED_PASSWORD, kdf())
+        .change_sync_password_only(&pair.first.password, &pair.cloud, CHANGED_PASSWORD, kdf())
         .unwrap();
 
     assert!(!pair.first.sees_old_password(&pair.cloud.clone()));
@@ -713,16 +827,16 @@ fn moving_points_the_device_at_the_new_place_and_keeps_the_keys() {
     let pending = pair
         .first
         .session
-        .prepare_move(&pair.first.password, at(THERE))
+        .prepare_move_only(&pair.first.password, at(THERE))
         .unwrap();
-    assert_eq!(pair.first.session.sync_provider(), Ok(at(HERE)));
+    assert_eq!(pair.first.session.provider_only(), Ok(at(HERE)));
 
     pair.first
         .session
         .commit_move(pending, &pair.cloud)
         .unwrap();
 
-    assert_eq!(pair.first.session.sync_provider(), Ok(at(THERE)));
+    assert_eq!(pair.first.session.provider_only(), Ok(at(THERE)));
     pair.first.add("after the move");
     pair.first.sync(&mut pair.cloud);
     pair.second.sync(&mut pair.cloud);
@@ -732,7 +846,7 @@ fn moving_points_the_device_at_the_new_place_and_keeps_the_keys() {
 #[test]
 fn moving_asks_for_the_device_password() {
     let mut pair = pair();
-    let refused = pair.first.session.prepare_move("not it", at(THERE));
+    let refused = pair.first.session.prepare_move_only("not it", at(THERE));
     assert_eq!(
         refused.unwrap_err(),
         SyncError::Session(SessionError::Vault(VaultError::UnwrapFailed))
@@ -745,7 +859,7 @@ fn moving_to_where_the_file_already_is_is_refused() {
     let refused = pair
         .first
         .session
-        .prepare_move(&pair.first.password, at(HERE));
+        .prepare_move_only(&pair.first.password, at(HERE));
     assert_eq!(refused.unwrap_err(), SyncError::AlreadyThere);
 }
 
@@ -758,12 +872,15 @@ fn the_device_stays_unless_the_file_there_opens_with_its_keys() {
         let pending = pair
             .first
             .session
-            .prepare_move(&pair.first.password, at(THERE))
+            .prepare_move_only(&pair.first.password, at(THERE))
             .unwrap();
         assert!(matches!(
             pair.first.session.commit_move(pending, unusable),
             Err(SyncError::File(_))
         ));
-        assert_eq!(pair.first.session.sync_provider(), Ok(at(HERE)));
+        assert_eq!(pair.first.session.provider_only(), Ok(at(HERE)));
     }
 }
+
+#[path = "sync_targets_tests.rs"]
+mod several_targets;
