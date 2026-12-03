@@ -1,6 +1,6 @@
 # ADR-0021: How the app's secrets appear to password managers
 
-- Status: proposed
+- Status: accepted (user, 2026-12-03, with the device code taken from the device instead of chance)
 - Date: 2026-11-27
 - Related tasks: TASK-0017
 - Refines: ADR-0018
@@ -23,7 +23,7 @@ Option 2.
 | Sync password (with the sync screens) | `mfa-provider sync password` | Yes |
 | Sync secret (with the sync screens) | `mfa-provider sync secret` | Yes |
 
-- The device password differs per device and a password manager may itself sync between devices, so its name carries the kind of device and four random characters, kept in the app's local storage. Without storage the code is left out.
+- The device password differs per device and a password manager may itself sync between devices, so its name carries the kind of device and four characters. They are the start of a SHA-256 hash of the Android ID or the Windows machine id (no permission needed), so a reinstall keeps the name; the id itself never reaches the page. Where there is no such id, four random characters kept in the app's local storage; without storage the code is left out.
 - **One form holds one secret.** Two different secrets in one form look like "old and new password" of one login. Where a screen needs two (joining; a sync change that also asks for the device password), they are separate forms, in steps. A repeat box belongs to the same secret and shares its form.
 - Autocomplete hints: `new-password` when a secret is chosen or first saved, `current-password` when it is asked for. The ZIP password has `off`.
 - The sync secret is typed into a password box of its own. Where the app shows it, it also offers a form that holds it, for saving.
@@ -39,4 +39,5 @@ Option 2.
 - On Windows the webview (WebView2) does not save passwords unless an app enables it, which this one does not, and browser extensions do not run in it. There the names help only when copying by hand.
 - **Not yet tried:** with a password manager on Android — whether it offers to save and fill, what it shows as names, and whether its own unlock screen sends the app to the background and so locks an unlocked vault (ADR-0017 covers only the file picker).
 - **Not yet checked:** other apps built the same way can report the same origin. A manager that matches on the origin alone, not the app, might offer these logins there.
-- Reinstalling the app, or clearing its data, gives a new device code, so a new entry.
+- The code stays through a reinstall. A factory reset, another user profile or a build signed with another key gives another one.
+- Four characters of a hash of a device id (16 bits) end up in the password manager.

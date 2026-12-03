@@ -10,7 +10,7 @@ use mfa_core::vault::{
     SyncError, SyncId, SyncSecret, SyncStatus, SyncStep, Upload,
 };
 use mfa_sync::{
-    ProviderError, ProviderRegistry, RoundOutcome, RoundSteps, StorageProvider, drive_round,
+    ProviderError, ProviderRegistry, RoundOutcome, RoundSteps, StorageProvider, drive_round, look,
 };
 
 use super::auto_sync::{INTERVAL_CHOICES_MINUTES, SyncHealth};
@@ -76,6 +76,30 @@ pub fn sync_now<S: Storage, C: Clock + Clone, R: Rng>(
     };
     access.with(|service| service.round_ended(edits_at_start, &result));
     result
+}
+
+/// Whether the file of one target holds changes this device has not merged. Nothing is
+/// merged or written, and the service is held only between the file accesses. The page puts
+/// a time limit on it (ADR-0037); the read itself cannot be cancelled and is harmless.
+///
+/// # Errors
+/// The vault is locked, the target is unknown, or its file cannot be read or opened.
+pub fn sync_look<S: Storage, C: Clock + Clone, R: Rng>(
+    access: &impl ServiceAccess<S, C, R>,
+    target: &str,
+) -> Result<bool, IpcError> {
+    let target = parse_target(target)?;
+    let (config, providers) = access.with(|service| {
+        service.require_unlocked()?;
+        Ok::<_, IpcError>((
+            service.session.sync_provider(target)?,
+            Arc::clone(&service.providers),
+        ))
+    })?;
+    let mut provider = providers.open(&config)?;
+    Ok(look(&mut provider, |file| {
+        access.with(|service| service.session.has_unmerged_changes(target, file))
+    })?)
 }
 
 fn sync_target<S: Storage, C: Clock + Clone, R: Rng>(

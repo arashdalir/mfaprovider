@@ -461,3 +461,37 @@ mod holding_the_vault {
         assert_eq!(*log.borrow(), ["read", "merge", "write", "record"]);
     }
 }
+
+#[test]
+fn looking_reports_another_devices_write_and_leaves_the_file_and_vault_alone() {
+    let mut pair = pair();
+    let target = only_target(&mut pair.first);
+    let look = |pair: &mut Pair| {
+        mfa_sync::look(&mut pair.cloud, |file| {
+            pair.first.has_unmerged_changes(target, file)
+        })
+    };
+    assert_eq!(look(&mut pair), Ok(false));
+
+    pair.clock.tick();
+    add(&mut pair.second, "other");
+    sync_round(&mut pair.second, &mut pair.cloud).unwrap();
+    let file_before = pair.cloud.read().unwrap().unwrap().bytes;
+
+    assert_eq!(look(&mut pair), Ok(true));
+    assert_eq!(pair.cloud.read().unwrap().unwrap().bytes, file_before);
+    sync_round(&mut pair.first, &mut pair.cloud).unwrap();
+    assert_eq!(look(&mut pair), Ok(false));
+}
+
+#[test]
+fn looking_at_a_missing_file_is_an_error_that_creates_nothing() {
+    let mut pair = pair();
+    let target = only_target(&mut pair.first);
+    let mut empty = MemoryProvider::new();
+    let found = mfa_sync::look(&mut empty, |file| {
+        pair.first.has_unmerged_changes(target, file)
+    });
+    assert_eq!(found, Err(RoundError::Missing));
+    assert!(empty.read().unwrap().is_none());
+}

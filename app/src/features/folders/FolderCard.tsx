@@ -1,8 +1,8 @@
-import { Pencil } from "lucide-react";
+import { GripVertical, Pencil } from "lucide-react";
 
 import { CARD_CLASS, CARD_TITLE_CLASS } from "@/components/ItemCard";
 import { Button } from "@/components/ui/button";
-import { DROP_ATTRIBUTE } from "@/features/entries/drag";
+import { DROP_ATTRIBUTE, type GripHandlers } from "@/features/entries/drag";
 import type { FolderView } from "@/ipc/generated/FolderView";
 import { cn } from "@/lib/utils";
 
@@ -20,14 +20,17 @@ export function FolderCard({
   onEdit,
   dropHere = false,
   keptIn,
+  grip,
 }: {
   folder: FolderView;
   onOpen: () => void;
   onEdit: () => void;
-  /** An account is being dragged over this folder. */
+  /** An account or another folder is being dragged over this folder. */
   dropHere?: boolean;
   /** Where the folder is kept, when there is more than one place to choose from. */
   keptIn?: string;
+  /** The handle that reorders folders; absent where the order cannot be changed. */
+  grip?: GripHandlers;
 }) {
   const count = (
     <span className="block text-sm text-muted-foreground">
@@ -54,7 +57,19 @@ export function FolderCard({
       <Button variant="ghost" size="icon" aria-label={`Edit folder ${folder.name}`} onClick={onEdit}>
         <Pencil />
       </Button>
-      <div className="w-full">{count}</div>
+      <div className="flex w-full items-center gap-2">
+        {grip && (
+          <button
+            type="button"
+            aria-label={`Move folder ${folder.name}`}
+            className="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground active:cursor-grabbing"
+            {...grip}
+          >
+            <GripVertical className="size-5" />
+          </button>
+        )}
+        {count}
+      </div>
     </li>
   );
 }

@@ -119,6 +119,14 @@ impl VaultData {
         .of_folder(folder)
     }
 
+    pub(super) fn target_of_entry(&self, entry: &Entry) -> Option<SyncId> {
+        Resolver {
+            data: self,
+            default: self.default_target(),
+        }
+        .of_entry(entry)
+    }
+
     /// The accounts a join of `target` would compare with the file.
     pub(super) fn keys_of(&self, target: SyncId, default: Option<SyncId>) -> HashSet<EntryId> {
         let resolver = Resolver {
@@ -200,7 +208,7 @@ impl VaultData {
             || self.tombstones.iter().any(|tombstone| tombstone.id == id)
     }
 
-    fn fresh_id(&self, rng: &mut dyn Rng) -> EntryId {
+    pub(super) fn fresh_id(&self, rng: &mut dyn Rng) -> EntryId {
         loop {
             let id = EntryId::random(rng);
             if !self.contains_id(id) {
@@ -321,7 +329,7 @@ impl VaultData {
     }
 
     /// The folder and every folder inside it.
-    fn folder_tree(&self, root: EntryId) -> HashSet<EntryId> {
+    pub(super) fn folder_tree(&self, root: EntryId) -> HashSet<EntryId> {
         let mut tree = HashSet::from([root]);
         loop {
             let before = tree.len();

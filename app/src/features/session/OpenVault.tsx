@@ -1,4 +1,4 @@
-import { Download, Info, Menu, RefreshCw, Settings } from "lucide-react";
+import { Download, Info, Lock, Menu, RefreshCw, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/BackButton";
@@ -12,8 +12,10 @@ import { ImportScreen } from "@/features/import/ImportScreen";
 import { SideMenu } from "@/features/menu/SideMenu";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { idleLockSeconds, loadSettings } from "@/features/settings/settings";
+import { PullToSync } from "@/features/sync/PullToSync";
 import { SyncIcon } from "@/features/sync/SyncIcon";
 import { SyncScreen } from "@/features/sync/SyncScreen";
+import { useUnlockLook } from "@/features/sync/useUnlockLook";
 import { useAutoSyncStatus } from "@/features/sync/useAutoSyncStatus";
 import type { Theme } from "@/features/theme/theme";
 import { useApi } from "@/ipc/api-context";
@@ -27,7 +29,7 @@ type View =
   | { kind: "list" }
   | { kind: "add" }
   | { kind: "edit"; entry: EntryView; startWith?: StartWith }
-  | { kind: "folder"; folder: FolderView | null }
+  | { kind: "folder"; folder: FolderView | null; startMerging?: boolean }
   | { kind: "import" }
   | { kind: "about" }
   | { kind: "sync" }
@@ -47,6 +49,8 @@ export function OpenVault({
   const [view, setView] = useState<View>({ kind: "list" });
   const [menuOpen, setMenuOpen] = useState(false);
   const sync = useAutoSyncStatus();
+  const changesArrived = useUnlockLook();
+  const [noticeSeen, setNoticeSeen] = useState(false);
   const backToList = () => setView({ kind: "list" });
   const goTo = (next: View) => {
     setMenuOpen(false);
@@ -62,7 +66,14 @@ export function OpenVault({
   function subScreen(current: Exclude<View, { kind: "list" }>) {
     switch (current.kind) {
       case "folder":
-        return <FolderForm folder={current.folder} onDone={backToList} onCancel={backToList} />;
+        return (
+          <FolderForm
+            folder={current.folder}
+            startMerging={current.startMerging}
+            onDone={backToList}
+            onCancel={backToList}
+          />
+        );
       case "about":
         return <AboutScreen />;
       case "import":
@@ -101,13 +112,32 @@ export function OpenVault({
           <Menu />
         </Button>
         <Button onClick={() => setView({ kind: "add" })}>Add account</Button>
-        {sync?.auto.needs_attention && (
+        {sync?.enabled && (
           <SyncIcon auto={sync.auto} onOpen={() => goTo({ kind: "sync" })} />
         )}
-        <Button variant="outline" className={sync?.auto.needs_attention ? undefined : "ml-auto"} onClick={onLock}>
-          Lock
+        <Button
+          variant="outline"
+          size="icon"
+          className={sync?.enabled ? undefined : "ml-auto"}
+          aria-label="Lock"
+          title="Lock"
+          onClick={onLock}
+        >
+          <Lock />
         </Button>
       </div>
+      <PullToSync enabled={sync?.enabled === true && !menuOpen} />
+      {changesArrived && !noticeSeen && (
+        <div role="status" aria-label="Sync notice" className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+          <span>Changes from another device arrived.</span>
+          <Button size="sm" variant="outline" onClick={() => goTo({ kind: "sync" })}>
+            See sync
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setNoticeSeen(true)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
       {menuOpen && (
         <SideMenu
           onClose={() => setMenuOpen(false)}
@@ -121,7 +151,7 @@ export function OpenVault({
       )}
       <EntryList
         onEdit={(entry, startWith) => setView({ kind: "edit", entry, startWith })}
-        onEditFolder={(folder) => setView({ kind: "folder", folder })}
+        onEditFolder={(folder, startMerging) => setView({ kind: "folder", folder, startMerging })}
       />
     </div>
   );

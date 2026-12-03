@@ -884,3 +884,69 @@ fn the_device_stays_unless_the_file_there_opens_with_its_keys() {
 
 #[path = "sync_targets_tests.rs"]
 mod several_targets;
+
+#[test]
+fn another_devices_write_is_seen_without_merging_anything() {
+    let mut pair = pair();
+    let target = pair.first.session.only();
+    let unchanged = |pair: &mut Pair| {
+        pair.first
+            .session
+            .has_unmerged_changes(target, &pair.cloud)
+            .unwrap()
+    };
+    assert!(!unchanged(&mut pair));
+
+    pair.clock.advance_secs(1);
+    pair.second.add("from the other device");
+    pair.second.sync(&mut pair.cloud);
+    let stored_before = pair.first.storage.bytes();
+
+    assert!(unchanged(&mut pair));
+    assert_eq!(pair.first.storage.bytes(), stored_before);
+    assert_eq!(pair.first.entries_in(&pair.cloud), 3);
+    assert!(unchanged(&mut pair), "looking again changes nothing");
+
+    pair.first.sync(&mut pair.cloud);
+    assert!(!unchanged(&mut pair));
+}
+
+#[test]
+fn folders_merged_on_one_device_are_merged_on_the_other_after_a_sync() {
+    let mut pair = pair();
+    let folder = |name: &str| crate::vault::NewFolder {
+        name: name.into(),
+        color: "blue".into(),
+        icon: "briefcase".into(),
+        parent: None,
+    };
+    let theirs = pair.first.session.add_folder(folder("Work")).unwrap();
+    let a = pair.first.id_of("a");
+    pair.first
+        .session
+        .put_entry_in_folder(a, Some(theirs))
+        .unwrap();
+    let mine = pair.second.session.add_folder(folder("Work")).unwrap();
+    let b = pair.second.id_of("b");
+    pair.second
+        .session
+        .put_entry_in_folder(b, Some(mine))
+        .unwrap();
+    pair.first.sync(&mut pair.cloud);
+    pair.second.sync(&mut pair.cloud);
+    pair.first.sync(&mut pair.cloud);
+    assert_eq!(pair.first.session.data().unwrap().folders.len(), 2);
+
+    pair.clock.advance_secs(1);
+    pair.second
+        .session
+        .merge_folders(mine, theirs, &[])
+        .unwrap();
+    pair.second.sync(&mut pair.cloud);
+    pair.first.sync(&mut pair.cloud);
+
+    let data = pair.first.session.data().unwrap();
+    assert_eq!(data.folders.len(), 1);
+    assert_eq!(data.folders[0].id, theirs);
+    assert!(data.entries.iter().all(|e| e.folder == Some(theirs)));
+}

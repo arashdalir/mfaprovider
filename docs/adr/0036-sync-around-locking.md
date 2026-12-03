@@ -1,6 +1,6 @@
 # ADR-0036: Sync before locking, and no sync while locked
 
-- Status: proposed
+- Status: superseded by ADR-0038 (never accepted)
 - Date: 2026-12-03
 - Related tasks: TASK-0034
 - Related ADRs: ADR-0003, ADR-0016, ADR-0027, ADR-0032 (refines its "never in the background" rule)

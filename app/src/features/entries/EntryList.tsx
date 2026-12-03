@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FolderBadge } from "@/features/folders/looks";
 import { FolderCard } from "@/features/folders/FolderCard";
+import { foldersSharingAName } from "@/features/folders/same-name";
 import { useSyncTargets } from "@/features/sync/useSyncTargets";
 import { useApi } from "@/ipc/api-context";
 import type { EntryView } from "@/ipc/client";
@@ -34,7 +35,7 @@ export function EntryList({
 }: {
   onEdit: (entry: EntryView, startWith?: StartWith) => void;
   /** Opens the folder editor: for a folder, or `null` for a new one. */
-  onEditFolder: (folder: FolderView | null) => void;
+  onEditFolder: (folder: FolderView | null, startMerging?: boolean) => void;
   copy?: (text: string) => Promise<void>;
 }) {
   const api = useApi();
@@ -89,9 +90,26 @@ export function EntryList({
       }
     },
   );
+  // Folders use the same gesture; a folder dropped on a folder takes its place.
+  const { drag: folderDrag, gripFor: folderGripFor } = useEntryDrag(
+    (folderId, otherId) => {
+      const position = folders.findIndex((folder) => folder.id === otherId);
+      if (position >= 0 && otherId !== folderId) {
+        void run(() => api.moveFolder(folderId, position));
+      }
+    },
+    () => undefined,
+  );
+  const folderOver = folderDrag?.over ?? null;
+  const placeOfFolder =
+    folderOver && "folderId" in folderOver && folderOver.folderId !== folderDrag?.entryId
+      ? folderOver.folderId
+      : undefined;
   const over = drag?.over ?? null;
   const overFolder = over && "folderId" in over ? over.folderId : undefined;
   const overEntry = over && "entryId" in over ? over.entryId : undefined;
+
+  const twins = !searching && open === null ? foldersSharingAName(folders) : null;
 
   if (entries === null) {
     return error ? (
@@ -270,6 +288,14 @@ export function EntryList({
           New folder
         </Button>
       )}
+      {twins && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+          <span>Two folders are called {twins.first.name}.</span>
+          <Button size="sm" variant="outline" onClick={() => onEditFolder(twins.later, true)}>
+            Merge them…
+          </Button>
+        </div>
+      )}
       {empty ? (
         <p className="text-muted-foreground">{nothing()}</p>
       ) : (
@@ -295,20 +321,21 @@ export function EntryList({
                   folder={folder}
                   onOpen={() => setOpenId(folder.id)}
                   onEdit={() => onEditFolder(folder)}
-                  dropHere={overFolder === folder.id}
+                  dropHere={overFolder === folder.id || placeOfFolder === folder.id}
+                  grip={folderGripFor(folder.id, folder.name)}
                   keptIn={keptIn(folder)}
                 />
               ))}
           {rows()}
         </ul>
       )}
-      {drag && (
+      {(drag ?? folderDrag) && (
         <div
           aria-hidden
-          style={{ left: drag.x, top: drag.y }}
+          style={{ left: (drag ?? folderDrag)?.x, top: (drag ?? folderDrag)?.y }}
           className="pointer-events-none fixed z-50 max-w-60 -translate-x-1/2 -translate-y-full truncate rounded-lg border bg-background px-3 py-2 text-sm font-semibold shadow-lg"
         >
-          {drag.label}
+          {(drag ?? folderDrag)?.label}
         </div>
       )}
     </section>

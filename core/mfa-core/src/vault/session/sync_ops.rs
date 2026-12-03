@@ -338,6 +338,19 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         })
     }
 
+    /// Whether the file holds a revision that this device has not merged: another device
+    /// wrote it. Nothing is merged, saved or written (ADR-0037).
+    ///
+    /// # Errors
+    /// [`SyncError::NotEnabled`]; [`SyncFileError::OtherMasterKey`] or
+    /// [`SyncFileError::Damaged`]; or the vault is locked.
+    pub fn has_unmerged_changes(&mut self, target: SyncId, file: &[u8]) -> Result<bool, SyncError> {
+        let state = self.sync_state(target)?;
+        let highest = state.highest_revision;
+        let opened = open_with_master_key(&state.sync_id, &state.master_key, file)?;
+        Ok(opened.revision > highest)
+    }
+
     /// One sync round: merges what was read into the vault, saves it, and says what to write.
     ///
     /// # Errors

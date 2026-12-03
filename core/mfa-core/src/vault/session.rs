@@ -10,6 +10,7 @@ use super::codes::EntryCode;
 use super::container::{self, OpenedVault, VAULT_KEY_LENGTH};
 use super::entries::{EntryChanges, EntryError, ImportOp, NewEntry};
 use super::error::VaultError;
+use super::folder_merge::FolderMergePlan;
 use super::folders::{FolderChanges, NewFolder};
 use super::kdf::KdfParams;
 use super::model::{EntryId, Placement, VaultData};
@@ -343,6 +344,28 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     }
 
     /// # Errors
+    /// As [`VaultData::plan_folder_merge`]; or the vault is locked.
+    pub fn plan_folder_merge(
+        &mut self,
+        source: EntryId,
+        into: EntryId,
+    ) -> Result<FolderMergePlan, SessionError> {
+        Ok(self.data()?.plan_folder_merge(source, into)?)
+    }
+
+    /// # Errors
+    /// As [`VaultData::merge_folders`], plus those of [`VaultSession::edit`].
+    pub fn merge_folders(
+        &mut self,
+        source: EntryId,
+        into: EntryId,
+        drop: &[EntryId],
+    ) -> Result<(), SessionError> {
+        let now = self.clock.unix_ms();
+        self.try_edit_drawing(|data, rng| data.merge_folders(source, into, drop, now, rng))
+    }
+
+    /// # Errors
     /// As [`VaultData::place_folder`], plus those of [`VaultSession::edit`].
     pub fn place_folder(&mut self, id: EntryId, to: Placement) -> Result<(), SessionError> {
         let now = self.clock.unix_ms();
@@ -364,6 +387,12 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     /// As [`VaultData::move_entry`], plus those of [`VaultSession::edit`].
     pub fn move_entry(&mut self, id: EntryId, position: usize) -> Result<(), SessionError> {
         self.try_edit(|data| data.move_entry(id, position))
+    }
+
+    /// # Errors
+    /// As [`VaultData::move_folder`], plus those of [`VaultSession::edit`].
+    pub fn move_folder(&mut self, id: EntryId, position: usize) -> Result<(), SessionError> {
+        self.try_edit(|data| data.move_folder(id, position))
     }
 
     /// Moves a counter-based entry to its next code and saves; returns the new counter.

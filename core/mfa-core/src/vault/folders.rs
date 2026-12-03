@@ -179,6 +179,22 @@ impl VaultData {
         Ok(())
     }
 
+    /// Moves the folder so it ends up at index `position` of the folder list. The order is
+    /// this device's own (ADR-0018), so the folder is not stamped as changed.
+    ///
+    /// # Errors
+    /// [`EntryError::NoFolder`], or [`EntryError::PositionOutOfRange`].
+    pub fn move_folder(&mut self, id: EntryId, position: usize) -> Result<(), EntryError> {
+        let current = self.folder_position(id)?;
+        let len = self.folders.len();
+        if position >= len {
+            return Err(EntryError::PositionOutOfRange { position, len });
+        }
+        let folder = self.folders.remove(current);
+        self.folders.insert(position, folder);
+        Ok(())
+    }
+
     /// Deletes a folder and leaves a deletion marker. **Never deletes an account:** what was in
     /// the folder moves to the folder's own parent, or out of all folders.
     ///
@@ -230,6 +246,27 @@ mod tests {
         data.add_folder(id(100), new_folder("Work", None), 10)
             .unwrap();
         data
+    }
+
+    #[test]
+    fn a_folder_moves_to_a_position_without_counting_as_a_change() {
+        let mut data = vault_with_folder();
+        data.add_folder(id(101), new_folder("Home", None), 20)
+            .unwrap();
+
+        data.move_folder(id(101), 0).unwrap();
+
+        let names: Vec<&str> = data.folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Home", "Work"]);
+        assert_eq!(data.folders[0].updated_at, 20);
+        assert_eq!(
+            data.move_folder(id(101), 2),
+            Err(EntryError::PositionOutOfRange {
+                position: 2,
+                len: 2
+            })
+        );
+        assert!(data.move_folder(id(9), 0).is_err());
     }
 
     #[test]

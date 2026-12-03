@@ -55,10 +55,16 @@ describe("the sync icon", () => {
     }),
   });
 
-  it("is hidden while everything is synced", async () => {
-    open(vi.fn(), status({}));
+  it("is green, with the time, while everything is synced", async () => {
+    open(vi.fn(), status({ last_good_ms: 1_700_000_000_000 }));
+    const icon = await screen.findByRole("button", { name: /^Synced: Last synced at/ });
+    expect(icon.querySelector("svg")).toHaveClass("text-green-600");
+  });
+
+  it("is not there when sync is off", async () => {
+    open();
     await screen.findByText(/GitHub/);
-    expect(screen.queryByRole("button", { name: /Sync needs attention/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Sync(ed| needs attention):/ })).toBeNull();
   });
 
   it("shows why and opens the Sync screen when changes are not synced yet", async () => {

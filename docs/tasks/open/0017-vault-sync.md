@@ -155,3 +155,7 @@ A share *link* to a password-protected folder is a web page, not something an ap
 1. The user tries sync in the real app (turn on, sync now, show secret, turn off); fix what
    that finds. Then 4e.
 2. Parked: password managers (the review of ADR-0021 is still open).
+
+- 2026-12-03: At the user's confirmation, the phone app was uninstalled from the main profile and the Private space (both vaults deleted) and installed fresh in the main profile only (always `adb install --user 0`; never in Private space or the work profile). Next: join the sync file from scratch.
+
+- 2026-12-03: The password-manager entry name carries a random per-installation code (`android-xxxx`), kept in the page's storage, so a reinstall changes it and the old entry is not overwritten. Reported by the user; a stable name is to be decided (ADR-0021 is still proposed).

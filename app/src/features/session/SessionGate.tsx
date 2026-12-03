@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { rememberDeviceCode } from "@/features/credentials/credential-names";
 import { Button } from "@/components/ui/button";
 import { useApi, type VaultApi } from "@/ipc/api-context";
 import { describeError } from "@/ipc/error-message";
@@ -18,6 +19,11 @@ const STATUS_POLL_MS = 1000;
 
 export interface SessionActions {
   lock: () => Promise<void>;
+}
+
+/** Learnt before any password form is shown, so that none carries another name first. */
+async function learnDeviceCode(api: VaultApi): Promise<void> {
+  await api.deviceCode().then(rememberDeviceCode, () => undefined);
 }
 
 async function readGate(api: VaultApi, quiet: boolean): Promise<Gate | null> {
@@ -46,7 +52,9 @@ export function SessionGate({ children }: { children: (actions: SessionActions) 
 
   useEffect(() => {
     let cancelled = false;
-    void readGate(api, false).then((next) => {
+    void learnDeviceCode(api)
+      .then(() => readGate(api, false))
+      .then((next) => {
       if (next && !cancelled) {
         setGate(next);
       }

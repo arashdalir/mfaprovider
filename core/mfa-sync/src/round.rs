@@ -139,6 +139,19 @@ pub fn drive_round(
     Err(RoundError::KeepsChanging)
 }
 
+/// Reads the file and asks `has_unmerged_changes` about it (ADR-0037). Nothing is merged or
+/// written. Like a round, it holds nothing of the vault while the file is read.
+///
+/// # Errors
+/// See [`RoundError`].
+pub fn look(
+    provider: &mut (impl StorageProvider + ?Sized),
+    has_unmerged_changes: impl FnOnce(&[u8]) -> Result<bool, SyncError>,
+) -> Result<bool, RoundError> {
+    let found = provider.read()?.ok_or(RoundError::Missing)?;
+    Ok(has_unmerged_changes(&found.bytes)?)
+}
+
 /// The steps of a round on a vault the caller holds for the whole round.
 struct InSession<'a, S: Storage, C: Clock, R: Rng, M> {
     session: &'a mut VaultSession<S, C, R>,

@@ -10,6 +10,7 @@ import type { SyncTargetView } from "@/ipc/generated/SyncTargetView";
 import { useSyncTargets } from "@/features/sync/useSyncTargets";
 
 import { countText } from "./FolderCard";
+import { MergeFolder } from "./MergeFolder";
 import {
   DEFAULT_COLOR,
   DEFAULT_ICON,
@@ -32,10 +33,13 @@ function currentPlace(folder: FolderView | null, targets: SyncTargetView[]): str
 /** Making a folder, or changing or deleting one (ADR-0030, ADR-0034). */
 export function FolderForm({
   folder,
+  startMerging = false,
   onDone,
   onCancel,
 }: {
   folder: FolderView | null;
+  /** Opens straight on merging this folder into another. */
+  startMerging?: boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -46,6 +50,7 @@ export function FolderForm({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [merging, setMerging] = useState(startMerging);
   const targets = useSyncTargets();
   const [chosenPlace, setChosenPlace] = useState<string | null>(null);
   const was = currentPlace(folder, targets);
@@ -78,6 +83,10 @@ export function FolderForm({
         await api.placeFolder(saved, place === THIS_DEVICE_ONLY ? null : place);
       }
     });
+  }
+
+  if (folder && merging) {
+    return <MergeFolder folder={folder} onDone={onDone} onCancel={() => setMerging(false)} />;
   }
 
   if (folder && confirmingDelete) {
@@ -196,7 +205,18 @@ export function FolderForm({
           <Button
             type="button"
             variant="ghost"
-            className="ml-auto text-destructive"
+            className="ml-auto"
+            disabled={busy}
+            onClick={() => setMerging(true)}
+          >
+            Merge into…
+          </Button>
+        )}
+        {folder && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-destructive"
             disabled={busy}
             onClick={() => setConfirmingDelete(true)}
           >

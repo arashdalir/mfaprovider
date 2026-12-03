@@ -354,3 +354,28 @@ describe("folders and sync targets", () => {
     expect(screen.queryByText(/Kept/)).not.toBeInTheDocument();
   });
 });
+
+describe("reordering folders", () => {
+  async function dragFolderOnto(name: string, target: () => Element) {
+    const handle = await screen.findByRole("button", { name: `Move folder ${name}` });
+    document.elementFromPoint = vi.fn(() => target());
+    fireEvent.pointerDown(handle, { clientX: 10, clientY: 200 });
+    fireEvent.pointerMove(handle, { clientX: 20, clientY: 220 });
+    fireEvent.pointerUp(handle, { clientX: 20, clientY: 220 });
+  }
+  const card = (name: string) => screen.getByRole("button", { name: `Open folder ${name}` });
+
+  it("gives a folder the place of the folder it is dropped on", async () => {
+    const { api } = open();
+    await dragFolderOnto("Work", () => card("Games"));
+    await waitFor(() => expect(api.moveFolder).toHaveBeenCalledWith("f1", 1));
+  });
+
+  it("does nothing when a folder is dropped on itself or on an account", async () => {
+    const { api } = open();
+    await dragFolderOnto("Work", () => card("Work"));
+    await dragFolderOnto("Work", () => screen.getByText(/Bank/));
+    expect(api.moveFolder).not.toHaveBeenCalled();
+    expect(api.putEntryInFolder).not.toHaveBeenCalled();
+  });
+});

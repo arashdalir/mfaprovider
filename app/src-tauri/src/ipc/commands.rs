@@ -18,7 +18,7 @@ use super::dto::{
     SyncJoinPreview, SyncRoundView, SyncStatusView, VaultStatus,
 };
 use super::error::{IpcError, IpcErrorCode};
-use super::folder_service::{FolderChangesRequest, FolderView, NewFolderRequest};
+use super::folder_service::{FolderChangesRequest, FolderMergeView, FolderView, NewFolderRequest};
 use super::service::{VaultService, decode_base64_file};
 use super::sync_file::DocumentAccess;
 use super::sync_service::{self, ServiceAccess};
@@ -232,6 +232,25 @@ pub async fn delete_folder(state: State<'_, AppState>, id: String) -> Result<(),
     state.service().delete_folder(&id)
 }
 
+#[tauri::command]
+pub async fn preview_folder_merge(
+    state: State<'_, AppState>,
+    source: String,
+    into: String,
+) -> Result<FolderMergeView, IpcError> {
+    state.service().preview_folder_merge(&source, &into)
+}
+
+#[tauri::command]
+pub async fn merge_folders(
+    state: State<'_, AppState>,
+    source: String,
+    into: String,
+    drop: Vec<String>,
+) -> Result<(), IpcError> {
+    state.service().merge_folders(&source, &into, &drop)
+}
+
 /// Keeps a folder in the file of a sync target, or on this device only with no target.
 #[tauri::command]
 pub async fn place_folder(
@@ -251,6 +270,17 @@ pub async fn put_entry_in_folder(
     state
         .service()
         .put_entry_in_folder(&entry_id, folder_id.as_deref())
+}
+
+#[tauri::command]
+pub async fn move_folder(
+    state: State<'_, AppState>,
+    id: String,
+    position: u32,
+) -> Result<(), IpcError> {
+    let position =
+        usize::try_from(position).map_err(|_| IpcError::new(IpcErrorCode::InvalidInput))?;
+    state.service().move_folder(&id, position)
 }
 
 #[tauri::command]
@@ -432,6 +462,16 @@ pub async fn sync_cancel(state: State<'_, AppState>) -> Result<(), IpcError> {
 #[tauri::command]
 pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncRoundView, IpcError> {
     sync_service::sync_now(&*state)
+}
+
+#[tauri::command]
+pub async fn device_code(app: tauri::AppHandle) -> Option<String> {
+    crate::device_code::read(&app)
+}
+
+#[tauri::command]
+pub async fn sync_look(state: State<'_, AppState>, target: String) -> Result<bool, IpcError> {
+    sync_service::sync_look(&*state, &target)
 }
 
 #[tauri::command]

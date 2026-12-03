@@ -22,7 +22,7 @@
 | [0018](0018-sync-keys-secrets-and-merge-rules.md) | Sync: separate master key for the sync file, opened by sync password + sync secret; separate device passwords (replaces ADR-0008's same-password rule); merge rules | accepted |
 | [0019](0019-sync-storage-providers.md) | Sync storage providers: one interface with declared guarantees, per-device provider settings, tolerance of old reads | accepted |
 | [0020](0020-device-password-before-changing-sync.md) | Sync: the device password again before changing keys, file or turning sync off; only a missing or broken file is repaired | accepted |
-| [0021](0021-password-manager-names.md) | Password managers: a user name per secret, one secret per form | proposed |
+| [0021](0021-password-manager-names.md) | Password managers: a user name per secret, one secret per form | accepted |
 | [0022](0022-no-browser-menu-or-shortcuts.md) | No browser menu or shortcuts in the app; accounts get their own menu | accepted |
 | [0023](0023-no-menu-on-desktop-password-boxes.md) | Password boxes: eye button, no context menu on desktop | proposed |
 | [0024](0024-password-strength-meter.md) | New passwords are rated (zxcvbn, in the core) and must be at least "Fair" | proposed |
@@ -36,5 +36,7 @@
 | [0033](0033-opening-the-project-link.md) | Opening the project link with the official opener plugin, only for one fixed address | proposed |
 | [0034](0034-sync-targets.md) | Sync targets: each folder syncs to its own file, on any provider (format v3, per-target sync rounds) | accepted |
 | [0035](0035-storage-provider-plugins.md) | Storage providers as plugins: one provider interface, local file built in, network providers as sandboxed WebAssembly plugins; spike first | proposed |
-| [0036](0036-sync-around-locking.md) | Sync before locking (Lock button, leaving the screen; 10 s, bounded) and after unlocking; no sync while locked, no keys outside the vault | proposed |
-| [0037](0037-check-sources-after-unlock.md) | Look for changes in every sync source after unlocking; wait screen when something is found, with a confirmed way out; conflicts reported, merge rules unchanged | proposed |
+| [0036](0036-sync-around-locking.md) | Sync before locking (Lock button, leaving the screen; 10 s, bounded) and after unlocking; no sync while locked, no keys outside the vault | superseded by 0038 |
+| [0037](0037-check-sources-after-unlock.md) | Look for changes in every sync source after unlocking; wait screen when something is found, with a confirmed way out; conflicts reported, merge rules unchanged | accepted; wait screen replaced by 0038 |
+| [0038](0038-background-sync-without-keys.md) | Short visits: no wait screen; seal the upload on locking; fetch encrypted files without keys; merge at unlock | accepted |
+| [0039](0039-merging-folders.md) | Merge two folders: pick the one that stays, preview, drop identical accounts, ask about near-duplicates | accepted |

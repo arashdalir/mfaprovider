@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ZIP_PASSWORD_NAME, devicePasswordName } from "./credential-names";
+import { ZIP_PASSWORD_NAME, devicePasswordName, rememberDeviceCode } from "./credential-names";
 
 const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10a; wv) AppleWebKit/537.36";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
@@ -53,5 +53,21 @@ describe("devicePasswordName", () => {
 
   it("is never the name of another secret", () => {
     expect(devicePasswordName()).not.toBe(ZIP_PASSWORD_NAME);
+  });
+});
+
+describe("the system's device code", () => {
+  it("replaces a random one and is used from then on", () => {
+    window.localStorage.clear();
+    rememberDeviceCode("0a1b");
+    expect(devicePasswordName()).toMatch(/-0a1b\)$/);
+  });
+
+  it("is ignored when there is none or it is not a code", () => {
+    window.localStorage.clear();
+    rememberDeviceCode("0a1b");
+    rememberDeviceCode(null);
+    rememberDeviceCode("not a code");
+    expect(devicePasswordName()).toMatch(/-0a1b\)$/);
   });
 });

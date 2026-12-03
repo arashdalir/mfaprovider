@@ -1,5 +1,6 @@
 #[cfg(windows)]
 mod browser_shortcuts;
+mod device_code;
 mod documents;
 pub mod ipc;
 #[cfg(any(target_os = "android", test))]
@@ -96,7 +97,10 @@ fn document_access(_app: &tauri::App) -> Box<dyn DocumentAccess> {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(keystore::init()).plugin(documents::init());
+    let builder = builder
+        .plugin(keystore::init())
+        .plugin(documents::init())
+        .plugin(device_code::init());
     builder
         .on_window_event(lock_when_minimized)
         .setup(|app| {
@@ -137,14 +141,18 @@ pub fn run() {
             commands::edit_entry,
             commands::delete_entry,
             commands::app_version,
+            commands::device_code,
             commands::open_project_page,
             commands::list_folders,
             commands::add_folder,
             commands::edit_folder,
             commands::delete_folder,
+            commands::preview_folder_merge,
+            commands::merge_folders,
             commands::place_folder,
             commands::put_entry_in_folder,
             commands::move_entry,
+            commands::move_folder,
             commands::advance_counter,
             commands::reveal_secret,
             commands::change_password,
@@ -166,6 +174,7 @@ pub fn run() {
             commands::sync_finish_join,
             commands::sync_cancel,
             commands::sync_now,
+            commands::sync_look,
             commands::sync_reveal_secret,
             commands::sync_turn_off,
             commands::sync_rename,

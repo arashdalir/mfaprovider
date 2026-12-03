@@ -29,6 +29,8 @@ pub enum EntryError {
     BadFolderLook,
     #[error("a folder cannot be inside itself")]
     FolderCycle,
+    #[error("only accounts offered as duplicates can be dropped, and one of each must stay")]
+    NotADuplicate,
     #[error("only a folder at the top level can be moved to another sync target")]
     NotTopLevel,
     #[error("there is no such sync target")]

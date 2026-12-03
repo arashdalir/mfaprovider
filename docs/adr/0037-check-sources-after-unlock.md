@@ -1,6 +1,6 @@
 # ADR-0037: Look for changes in the sync sources before the codes are shown
 
-- Status: proposed
+- Status: accepted; its wait screen is replaced by ADR-0038
 - Date: 2026-12-03 (amended the same day after the user's answers: wait screen reopening, a merge result page)
 - Related tasks: TASK-0034
 - Related ADRs: ADR-0018 (merge rules), ADR-0032, ADR-0034, ADR-0036

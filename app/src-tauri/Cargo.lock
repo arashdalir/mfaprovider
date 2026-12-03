@@ -72,6 +72,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
@@ -79,6 +80,7 @@ dependencies = [
  "ts-rs",
  "webview2-com",
  "windows-core",
+ "winreg",
  "zeroize",
  "zip",
 ]

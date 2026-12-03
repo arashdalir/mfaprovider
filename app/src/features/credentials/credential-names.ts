@@ -11,10 +11,20 @@ export const SYNC_SECRET_NAME = "mfa-provider sync secret";
 const DEVICE_CODE_KEY = "mfa-device-code";
 const DEVICE_CODE = /^[0-9a-f]{4}$/;
 
-/** Differs per installation, because every device has its own password. */
+/** Differs per device, because every device has its own password. */
 export function devicePasswordName(): string {
   const device = [deviceKind(window.navigator.userAgent), deviceCode()].filter(Boolean).join("-");
   return `mfa-provider device password (${device})`;
+}
+
+/** Keeps the code the system gives for this device, which a reinstall does not change. */
+export function rememberDeviceCode(code: string | null): void {
+  if (code === null || !DEVICE_CODE.test(code)) return;
+  try {
+    window.localStorage.setItem(DEVICE_CODE_KEY, code);
+  } catch {
+    // Without storage the name has no code.
+  }
 }
 
 function deviceKind(userAgent: string): string {

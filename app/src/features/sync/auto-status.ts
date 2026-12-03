@@ -7,7 +7,16 @@ export function timeOfDay(unixMs: number): string {
   return new Date(unixMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export type AttentionKind = "error" | "warning" | "off" | "pending";
+export type AttentionKind = "ok" | "error" | "warning" | "off" | "pending";
+
+/** One colour per state, wherever sync state is shown. */
+export const STATE_COLOR: Record<AttentionKind, string> = {
+  ok: "text-green-600 dark:text-green-400",
+  error: "text-destructive",
+  warning: "text-amber-600 dark:text-amber-400",
+  off: "",
+  pending: "",
+};
 
 export interface Attention {
   kind: AttentionKind;
@@ -16,6 +25,9 @@ export interface Attention {
 
 /** What the icon says: the most urgent thing first (an error, then a warning, then the rest). */
 export function attentionOf(auto: AutoSyncView): Attention {
+  if (!auto.needs_attention) {
+    return { kind: "ok", text: lastSyncedText(auto) };
+  }
   if (auto.problem) {
     return {
       kind: "error",

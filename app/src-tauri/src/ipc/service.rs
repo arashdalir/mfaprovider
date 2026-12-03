@@ -460,6 +460,10 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         Ok(self.session.delete_entry(parse_entry_id(id)?)?)
     }
 
+    pub fn move_folder(&mut self, id: &str, position: usize) -> Result<(), IpcError> {
+        Ok(self.session.move_folder(parse_entry_id(id)?, position)?)
+    }
+
     pub fn move_entry(&mut self, id: &str, position: usize) -> Result<(), IpcError> {
         Ok(self.session.move_entry(parse_entry_id(id)?, position)?)
     }

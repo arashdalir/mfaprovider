@@ -13,6 +13,6 @@ pub use memory::MemoryProvider;
 pub use provider::{Guarantee, Guarantees, ProviderError, Snapshot, StorageProvider, Version};
 pub use registry::{ProviderKind, ProviderRegistry, SetupError};
 pub use round::{
-    change_password_round, drive_round, move_round, sync_round, RoundError, RoundOutcome,
+    change_password_round, drive_round, look, move_round, sync_round, RoundError, RoundOutcome,
     RoundSteps,
 };

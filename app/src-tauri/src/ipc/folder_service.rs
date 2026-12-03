@@ -2,7 +2,9 @@
 //! and putting an account in one. The screens offer one level, so no parent crosses this
 //! border yet.
 
-use mfa_core::vault::{Clock, FolderChanges, NewFolder, Placement, Rng, Storage, VaultData};
+use mfa_core::vault::{
+    Clock, EntryId, FolderChanges, NewFolder, Placement, Rng, Storage, VaultData,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -24,6 +26,18 @@ pub struct FolderView {
     pub account_count: u32,
     /// The sync target whose file keeps this folder; none when it stays on this device only.
     pub sync_target: Option<String>,
+}
+
+/// What merging a folder into another would do (ADR-0039). Accounts are named by id only;
+/// the page already has what it may show of them.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct FolderMergeView {
+    pub accounts_moved: u32,
+    /// Copies that the merge deletes because they equal a kept account in everything.
+    pub identical: Vec<String>,
+    /// Accounts with the same codes that look different; the first is the older one.
+    pub similar: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -94,6 +108,38 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         Ok(self.session.delete_folder(parse_entry_id(id)?)?)
     }
 
+    pub fn preview_folder_merge(
+        &mut self,
+        source: &str,
+        into: &str,
+    ) -> Result<FolderMergeView, IpcError> {
+        let plan = self
+            .session
+            .plan_folder_merge(parse_entry_id(source)?, parse_entry_id(into)?)?;
+        let texts = |ids: &[EntryId]| ids.iter().map(EntryId::to_string).collect();
+        Ok(FolderMergeView {
+            accounts_moved: u32::try_from(plan.accounts_moved).unwrap_or(u32::MAX),
+            identical: texts(&plan.identical),
+            similar: plan.similar.iter().map(|group| texts(group)).collect(),
+        })
+    }
+
+    /// Merges `source` into `into`; `drop` names the look-alikes the person chose to delete.
+    pub fn merge_folders(
+        &mut self,
+        source: &str,
+        into: &str,
+        drop: &[String],
+    ) -> Result<(), IpcError> {
+        let drop = drop
+            .iter()
+            .map(|id| parse_entry_id(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .session
+            .merge_folders(parse_entry_id(source)?, parse_entry_id(into)?, &drop)?)
+    }
+
     /// Keeps a folder, with everything in it, in the file of a sync target, or on this device
     /// only with `None`. A folder that has been synced leaves its old file and is recreated
     /// under new ids, so the page lists folders and accounts again afterwards.
@@ -161,6 +207,43 @@ mod tests {
         let entries = service.list_entries().unwrap();
         assert_eq!(entries[0].folder_id.as_deref(), Some(folder.as_str()));
         assert_eq!(entries[1].folder_id, None);
+    }
+
+    #[test]
+    fn merging_folders_moves_the_accounts_and_drops_the_chosen_look_alike() {
+        let (mut service, _, _) = unlocked();
+        let (stays, goes) = (
+            service.add_folder(work()).unwrap(),
+            service.add_folder(work()).unwrap(),
+        );
+        let kept = service.add_entry(totp_request("a")).unwrap();
+        let other_name = service.add_entry(totp_request("b")).unwrap();
+        service.put_entry_in_folder(&kept, Some(&stays)).unwrap();
+        service
+            .put_entry_in_folder(&other_name, Some(&goes))
+            .unwrap();
+
+        let plan = service.preview_folder_merge(&goes, &stays).unwrap();
+        assert_eq!(plan.accounts_moved, 1);
+        assert_eq!(plan.similar.len(), 1);
+        service
+            .merge_folders(&goes, &stays, std::slice::from_ref(&other_name))
+            .unwrap();
+
+        assert_eq!(service.list_folders().unwrap().len(), 1);
+        let entries = service.list_entries().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, kept);
+    }
+
+    #[test]
+    fn a_folder_is_not_merged_into_itself() {
+        let (mut service, _, _) = unlocked();
+        let folder = service.add_folder(work()).unwrap();
+
+        let refused = service.preview_folder_merge(&folder, &folder);
+
+        assert_eq!(refused.unwrap_err().code, IpcErrorCode::InvalidInput);
     }
 
     #[test]

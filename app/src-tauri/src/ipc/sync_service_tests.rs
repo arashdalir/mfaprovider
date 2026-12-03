@@ -24,6 +24,10 @@ fn sync_now(
     super::sync_service::sync_now(&Held(std::cell::RefCell::new(service)))
 }
 
+fn sync_look(service: &mut TestService, target: &str) -> Result<bool, super::error::IpcError> {
+    super::sync_service::sync_look(&Held(std::cell::RefCell::new(service)), target)
+}
+
 const SYNC_PASSWORD: &str = "violet harbor cactus ledger";
 
 struct Device {
@@ -691,4 +695,43 @@ mod automatic {
         device.service.sync_warnings_seen();
         assert!(!device.service.sync_status().unwrap().auto.older_than_seen);
     }
+}
+
+#[test]
+fn looking_sees_another_devices_change_and_changes_nothing_here() {
+    let (_folder, path) = cloud();
+    let (mut first, mut second) = (device(), device());
+    let secret = turn_on(&mut first, &path);
+    join(&mut second, &path, &secret);
+    let target = first_target(&mut second);
+    assert!(!sync_look(&mut second.service, &target).unwrap());
+
+    first.clock.advance_secs(1);
+    first.service.add_entry(totp_request("new")).unwrap();
+    sync_now(&mut first.service).unwrap();
+    let file_before = fs::read(&path).unwrap();
+
+    assert!(sync_look(&mut second.service, &target).unwrap());
+    assert_eq!(second.service.list_entries().unwrap().len(), 0);
+    assert_eq!(fs::read(&path).unwrap(), file_before);
+
+    sync_now(&mut second.service).unwrap();
+    assert!(!sync_look(&mut second.service, &target).unwrap());
+}
+
+#[test]
+fn looking_at_an_unreachable_file_is_an_error_not_a_change() {
+    let (_folder, path) = cloud();
+    let mut first = device();
+    turn_on(&mut first, &path);
+    let target = first_target(&mut first);
+    fs::remove_file(&path).unwrap();
+
+    assert!(sync_look(&mut first.service, &target).is_err());
+}
+
+#[test]
+fn looking_needs_an_unlocked_vault_and_a_known_target() {
+    let mut first = device();
+    assert!(sync_look(&mut first.service, "zz").is_err());
 }
