@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiContext, type VaultApi } from "@/ipc/api-context";
 import type { EntryView } from "@/ipc/client";
 import type { FolderView } from "@/ipc/generated/FolderView";
-import { fakeApi } from "@/test/fake-api";
+import { IN_STEP, fakeApi } from "@/test/fake-api";
 
 import { EntryList } from "./EntryList";
 
@@ -326,6 +326,7 @@ describe("folders and sync targets", () => {
     syncStatus: vi.fn().mockResolvedValue({
       enabled: true,
       location: "C:/p",
+      auto: IN_STEP,
       targets: [
         { id: "p", name: "Private", location: "C:/p", is_default: true },
         { id: "w", name: "Employer", location: "//w", is_default: false },

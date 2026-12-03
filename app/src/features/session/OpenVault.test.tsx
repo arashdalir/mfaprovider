@@ -2,10 +2,10 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiContext } from "@/ipc/api-context";
+import { ApiContext, type VaultApi } from "@/ipc/api-context";
 import type { EntryView } from "@/ipc/client";
 import { goBack } from "@/lib/back-stack";
-import { fakeApi } from "@/test/fake-api";
+import { IN_STEP, fakeApi } from "@/test/fake-api";
 
 import { OpenVault } from "./OpenVault";
 
@@ -24,10 +24,11 @@ const entry: EntryView = {
   code: { state: "ready", text: "482913", period_seconds: 30, seconds_remaining: 12 },
 };
 
-function open(onLock = vi.fn()) {
+function open(onLock = vi.fn(), overrides: Partial<VaultApi> = {}) {
   const api = fakeApi({
     listEntries: vi.fn().mockResolvedValue([entry]),
     listOtpTypes: vi.fn().mockResolvedValue([{ id: "totp", params: [] }]),
+    ...overrides,
   });
   render(
     <ApiContext.Provider value={api}>
@@ -43,6 +44,57 @@ async function chooseFromMenu(name: string) {
   const menu = await screen.findByRole("navigation", { name: "Menu" });
   await userEvent.click(within(menu).getByRole("button", { name }));
 }
+
+describe("the sync icon", () => {
+  const status = (auto: Partial<typeof IN_STEP>) => ({
+    syncStatus: vi.fn().mockResolvedValue({
+      enabled: true,
+      location: "C:/f",
+      targets: [{ id: "t", name: "Sync", location: "C:/f", is_default: true }],
+      auto: { ...IN_STEP, ...auto },
+    }),
+  });
+
+  it("is hidden while everything is synced", async () => {
+    open(vi.fn(), status({}));
+    await screen.findByText(/GitHub/);
+    expect(screen.queryByRole("button", { name: /Sync needs attention/ })).not.toBeInTheDocument();
+  });
+
+  it("shows why and opens the Sync screen when changes are not synced yet", async () => {
+    open(vi.fn(), status({ in_step: false, needs_attention: true }));
+    const icon = await screen.findByRole("button", { name: /Changes on this device are not synced yet/ });
+    await userEvent.click(icon);
+    expect(await screen.findByRole("region", { name: "Sync" })).toBeInTheDocument();
+  });
+
+  it("shows an error, with what went wrong, even when automatic sync is on", async () => {
+    open(
+      vi.fn(),
+      status({
+        in_step: false,
+        needs_attention: true,
+        problem: { code: "sync_file_missing", since_ms: 1_700_000_000_000 },
+      }),
+    );
+    const icon = await screen.findByRole("button", { name: /Sync has not worked since/ });
+    expect(icon).toHaveAccessibleName(/not where it was expected/);
+    expect(icon.querySelector("svg")).toHaveClass("text-destructive");
+  });
+
+  it("shows a warning that has not been read, although the device is in step", async () => {
+    open(vi.fn(), status({ older_than_seen: true, needs_attention: true }));
+    const icon = await screen.findByRole("button", { name: /sync warning has not been read/ });
+    expect(icon.querySelector("svg")).toHaveClass("text-amber-600");
+  });
+
+  it("shows when automatic sync is off", async () => {
+    open(vi.fn(), status({ enabled: false, needs_attention: true }));
+    expect(
+      await screen.findByRole("button", { name: /Automatic sync is off on this device/ }),
+    ).toBeInTheDocument();
+  });
+});
 
 describe("OpenVault", () => {
   it("shows the list with add and lock buttons", async () => {

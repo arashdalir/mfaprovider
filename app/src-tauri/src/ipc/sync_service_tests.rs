@@ -5,7 +5,24 @@ use mfa_core::vault::{KdfParams, MemoryStorage};
 use tempfile::TempDir;
 
 use super::error::IpcErrorCode;
-use super::service::test_support::{PASSWORD, TestClock, TestService, totp_request, unlocked};
+use super::service::test_support::{
+    CountingRng, PASSWORD, TestClock, TestService, totp_request, unlocked,
+};
+
+/// A service held for the whole call, standing in for the app's locked one.
+struct Held<'a>(std::cell::RefCell<&'a mut TestService>);
+
+impl super::sync_service::ServiceAccess<MemoryStorage, TestClock, CountingRng> for Held<'_> {
+    fn with<T>(&self, action: impl FnOnce(&mut TestService) -> T) -> T {
+        action(&mut self.0.borrow_mut())
+    }
+}
+
+fn sync_now(
+    service: &mut TestService,
+) -> Result<super::dto::SyncRoundView, super::error::IpcError> {
+    super::sync_service::sync_now(&Held(std::cell::RefCell::new(service)))
+}
 
 const SYNC_PASSWORD: &str = "violet harbor cactus ledger";
 
@@ -67,8 +84,8 @@ fn an_account_travels_from_one_device_to_the_other() {
     join(&mut second, &path, &secret);
 
     first.service.add_entry(totp_request("new")).unwrap();
-    assert!(first.service.sync_now().unwrap().wrote);
-    assert!(second.service.sync_now().unwrap().local_changed);
+    assert!(sync_now(&mut first.service).unwrap().wrote);
+    assert!(sync_now(&mut second.service).unwrap().local_changed);
 
     assert_eq!(second.service.list_entries().unwrap().len(), 1);
     let status = second.service.sync_status().unwrap();
@@ -203,7 +220,7 @@ fn a_missing_file_is_reported_and_not_recreated() {
     fs::remove_file(&path).unwrap();
 
     assert_eq!(
-        code(first.service.sync_now()),
+        code(sync_now(&mut first.service)),
         IpcErrorCode::SyncFileMissing
     );
     assert!(!path.exists());
@@ -353,8 +370,8 @@ fn an_account_travels_between_two_devices_through_a_document() {
     second.service.sync_finish_join().unwrap();
 
     first.service.add_entry(totp_request("new")).unwrap();
-    assert!(first.service.sync_now().unwrap().wrote);
-    assert!(second.service.sync_now().unwrap().local_changed);
+    assert!(sync_now(&mut first.service).unwrap().wrote);
+    assert!(sync_now(&mut second.service).unwrap().local_changed);
 
     assert_eq!(second.service.list_entries().unwrap().len(), 1);
     assert!(
@@ -458,7 +475,7 @@ fn a_target_that_cannot_be_reached_does_not_stop_the_others() {
     two.device.service.add_entry(totp_request("loose")).unwrap();
     fs::remove_file(&two.work_path).unwrap();
 
-    let round = two.device.service.sync_now().unwrap();
+    let round = sync_now(&mut two.device.service).unwrap();
 
     assert!(round.wrote);
     assert_eq!(round.failed.len(), 1);
@@ -473,7 +490,7 @@ fn when_every_target_fails_the_first_error_is_returned() {
     fs::remove_file(&two.work_path).unwrap();
     fs::remove_file(&two.private_path).unwrap();
     assert_eq!(
-        code(two.device.service.sync_now()),
+        code(sync_now(&mut two.device.service)),
         IpcErrorCode::SyncFileMissing
     );
 }
@@ -481,7 +498,10 @@ fn when_every_target_fails_the_first_error_is_returned() {
 #[test]
 fn syncing_with_no_target_says_sync_is_not_set_up() {
     let mut first = device();
-    assert_eq!(code(first.service.sync_now()), IpcErrorCode::SyncNotSetUp);
+    assert_eq!(
+        code(sync_now(&mut first.service)),
+        IpcErrorCode::SyncNotSetUp
+    );
 }
 
 #[test]
@@ -536,5 +556,139 @@ fn a_made_up_target_is_refused() {
         &"0".repeat(32),
     ] {
         assert!(two.device.service.sync_rename(bad, "x").is_err(), "{bad}");
+    }
+}
+
+mod automatic {
+    use super::*;
+
+    #[test]
+    fn nothing_is_due_without_sync_or_while_locked() {
+        let mut device = device();
+        assert!(!device.service.auto_sync_due(), "sync is off");
+        let (_folder, path) = cloud();
+        turn_on(&mut device, &path);
+        device.service.lock();
+        assert!(!device.service.auto_sync_due(), "locked");
+    }
+
+    #[test]
+    fn a_round_is_due_after_unlocking_and_only_one_at_a_time() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        device.service.lock();
+        device.service.auto_sync_due();
+        device.service.unlock(PASSWORD).unwrap();
+
+        assert!(device.service.auto_sync_due());
+        assert!(!device.service.auto_sync_due(), "it is running");
+        device.service.auto_sync_stopped();
+    }
+
+    #[test]
+    fn an_edit_is_synced_a_few_seconds_later_and_the_sync_screen_says_so() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        assert!(device.service.auto_sync_due());
+        sync_now(&mut device.service).unwrap();
+        device.service.auto_sync_stopped();
+        let status = device.service.sync_status().unwrap().auto;
+        assert!(status.in_step && !status.needs_attention);
+        assert!(status.last_good_ms.is_some());
+
+        device.service.add_entry(totp_request("new")).unwrap();
+        assert!(
+            !device.service.auto_sync_due(),
+            "not before the edits have settled"
+        );
+        assert!(device.service.sync_status().unwrap().auto.needs_attention);
+        device.clock.advance_secs(6);
+        assert!(device.service.auto_sync_due());
+    }
+
+    #[test]
+    fn a_failing_round_is_a_quiet_problem_with_the_time_it_began() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        fs::remove_file(&path).unwrap();
+        device.service.auto_sync_due();
+        assert!(sync_now(&mut device.service).is_err());
+        device.service.auto_sync_stopped();
+        device.clock.advance_secs(30);
+        assert!(sync_now(&mut device.service).is_err());
+
+        let auto = device.service.sync_status().unwrap().auto;
+        let problem = auto.problem.unwrap();
+        assert_eq!(problem.code, IpcErrorCode::SyncFileMissing);
+        assert_eq!(auto.last_good_ms, None);
+        assert!(auto.needs_attention);
+        assert!(
+            problem.since_ms < 1_700_000_030_000,
+            "since the first failure"
+        );
+    }
+
+    #[test]
+    fn a_failure_is_waited_out_before_the_next_try() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        fs::remove_file(&path).unwrap();
+        device.service.auto_sync_due();
+        sync_now(&mut device.service).unwrap_err();
+        device.service.auto_sync_stopped();
+
+        device.clock.advance_secs(59);
+        assert!(!device.service.auto_sync_due());
+        device.clock.advance_secs(2);
+        assert!(device.service.auto_sync_due());
+    }
+
+    #[test]
+    fn switching_it_off_stops_rounds_shows_the_icon_and_is_remembered_per_device() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        sync_now(&mut device.service).unwrap();
+
+        device.service.set_auto_sync(false, 15).unwrap();
+        assert!(!device.service.auto_sync_due());
+        let auto = device.service.sync_status().unwrap().auto;
+        assert!(!auto.enabled && auto.needs_attention);
+        assert_eq!(auto.interval_minutes, 15);
+    }
+
+    #[test]
+    fn only_the_offered_intervals_are_accepted() {
+        let mut device = device();
+        assert_eq!(
+            code(device.service.set_auto_sync(true, 7)),
+            IpcErrorCode::InvalidInput
+        );
+    }
+
+    #[test]
+    fn warnings_stay_until_they_are_seen() {
+        let (_folder, path) = cloud();
+        let mut device = device();
+        turn_on(&mut device, &path);
+        let result = Ok(super::super::dto::SyncRoundView {
+            wrote: false,
+            local_changed: false,
+            older_than_seen: true,
+            old_password_returned: false,
+            failed: Vec::new(),
+        });
+        device.service.health.record(&result, 1);
+        assert!(device.service.sync_status().unwrap().auto.older_than_seen);
+        assert!(
+            device.service.sync_status().unwrap().auto.needs_attention,
+            "a warning alone shows the icon"
+        );
+        device.service.sync_warnings_seen();
+        assert!(!device.service.sync_status().unwrap().auto.older_than_seen);
     }
 }

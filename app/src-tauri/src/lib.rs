@@ -29,9 +29,32 @@ fn spawn_idle_ticker(handle: tauri::AppHandle) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(IDLE_CHECK_INTERVAL);
-            handle.state::<AppState>().service().tick();
+            let state = handle.state::<AppState>();
+            state.service().tick();
+            if state.service().auto_sync_due() {
+                spawn_sync_round(handle.clone());
+            }
         }
     });
+}
+
+/// A round of its own thread, so that a slow file never delays the idle lock.
+fn spawn_sync_round(handle: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let state = handle.state::<AppState>();
+        let _stopped = StopOnDrop(&state);
+        // How it went is recorded by the round itself and shown on the Sync screen.
+        let _ = ipc::sync_service::sync_now(&*state);
+    });
+}
+
+/// Tells the schedule the round is over, even if the thread panics.
+struct StopOnDrop<'a>(&'a AppState);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.service().auto_sync_stopped();
+    }
 }
 
 /// Minimising shows up as a resize to nothing and a lost focus; both are checked because the
@@ -147,6 +170,8 @@ pub fn run() {
             commands::sync_turn_off,
             commands::sync_rename,
             commands::sync_set_default,
+            commands::set_auto_sync,
+            commands::sync_warnings_seen,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -66,6 +66,37 @@ pub struct SyncStatusView {
     pub location: Option<String>,
     /// Every sync target this device has joined, the default first.
     pub targets: Vec<SyncTargetView>,
+    pub auto: AutoSyncView,
+}
+
+/// How automatic sync is set and how the rounds have gone (ADR-0032).
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+// Independent facts for the screen, not a state.
+#[allow(clippy::struct_excessive_bools)]
+pub struct AutoSyncView {
+    pub enabled: bool,
+    pub interval_minutes: u32,
+    /// The last round worked and nothing has been edited since it began.
+    pub in_step: bool,
+    /// Show the icon: sync is on and automatic sync is off, the device is not in step, or a
+    /// warning has not been seen yet.
+    pub needs_attention: bool,
+    /// Unix milliseconds of the last round that worked, if one has since unlock.
+    #[ts(type = "number | null")]
+    pub last_good_ms: Option<i64>,
+    pub problem: Option<SyncProblemView>,
+    /// A warning of an earlier round the user has not seen yet.
+    pub older_than_seen: bool,
+    pub old_password_returned: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct SyncProblemView {
+    pub code: IpcErrorCode,
+    #[ts(type = "number")]
+    pub since_ms: i64,
 }
 
 #[derive(Debug, Serialize, TS)]

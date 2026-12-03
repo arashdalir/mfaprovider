@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiContext, type VaultApi } from "@/ipc/api-context";
 import { IpcCallError } from "@/ipc/client";
 import type { FolderView } from "@/ipc/generated/FolderView";
-import { fakeApi } from "@/test/fake-api";
+import { IN_STEP, fakeApi } from "@/test/fake-api";
 
 import { FolderForm } from "./FolderForm";
 
@@ -24,6 +24,7 @@ const TWO_TARGETS = {
   syncStatus: vi.fn().mockResolvedValue({
     enabled: true,
     location: PRIVATE.location,
+    auto: IN_STEP,
     targets: [PRIVATE, EMPLOYER],
   }),
 };

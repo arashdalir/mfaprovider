@@ -390,3 +390,74 @@ fn provider_only(device: &mut Device) -> Result<ProviderConfig, SyncError> {
     let target = only_target(device);
     device.sync_provider(target)
 }
+
+/// Notes when the provider is read or written and when the vault is used, to show that the two
+/// never overlap: a caller can release the vault while a file is accessed.
+mod holding_the_vault {
+    use std::cell::RefCell;
+
+    use mfa_core::vault::{SyncStep, Upload};
+    use mfa_sync::{drive_round, RoundSteps};
+
+    use super::*;
+
+    type Log = Rc<RefCell<Vec<&'static str>>>;
+
+    struct LoggingProvider(MemoryProvider, Log);
+
+    impl StorageProvider for LoggingProvider {
+        fn guarantees(&self) -> mfa_sync::Guarantees {
+            self.0.guarantees()
+        }
+
+        fn read(&mut self) -> Result<Option<mfa_sync::Snapshot>, mfa_sync::ProviderError> {
+            self.1.borrow_mut().push("read");
+            self.0.read()
+        }
+
+        fn replace(
+            &mut self,
+            bytes: &[u8],
+            expected: &mfa_sync::Version,
+        ) -> Result<mfa_sync::Version, mfa_sync::ProviderError> {
+            self.1.borrow_mut().push("write");
+            self.0.replace(bytes, expected)
+        }
+
+        fn create(&mut self, bytes: &[u8]) -> Result<mfa_sync::Version, mfa_sync::ProviderError> {
+            self.0.create(bytes)
+        }
+    }
+
+    struct LoggingSteps<'a>(&'a mut Device, SyncId, Log);
+
+    impl RoundSteps for LoggingSteps<'_> {
+        fn merge(&mut self, file: &[u8]) -> Result<SyncStep, SyncError> {
+            self.2.borrow_mut().push("merge");
+            self.0.sync(self.1, file)
+        }
+
+        fn record(&mut self, upload: &Upload) -> Result<(), SyncError> {
+            self.2.borrow_mut().push("record");
+            self.0.record_upload(upload)
+        }
+    }
+
+    #[test]
+    fn a_round_uses_the_vault_only_between_file_accesses() {
+        let mut pair = pair();
+        add(&mut pair.first, "new");
+        let log = Log::default();
+        let target = only_target(&mut pair.first);
+        let mut logging = LoggingProvider(pair.cloud, log.clone());
+
+        let outcome = drive_round(
+            &mut logging,
+            &mut LoggingSteps(&mut pair.first, target, log.clone()),
+        )
+        .unwrap();
+
+        assert!(outcome.wrote);
+        assert_eq!(*log.borrow(), ["read", "merge", "write", "record"]);
+    }
+}

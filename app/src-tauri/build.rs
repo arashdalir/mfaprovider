@@ -57,6 +57,8 @@ const COMMANDS: &[&str] = &[
     "sync_turn_off",
     "sync_rename",
     "sync_set_default",
+    "set_auto_sync",
+    "sync_warnings_seen",
 ];
 
 fn main() {

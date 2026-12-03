@@ -1,8 +1,8 @@
 # TASK-0034: Automatic sync (TASK-0017 step 4e, part)
 
-- Status: open
+- Status: in-progress
 - Created: 2026-12-02
-- Updated: 2026-12-02
+- Updated: 2026-12-03
 - Related ADRs: ADR-0032 (proposed)
 
 ## Goal
@@ -10,20 +10,27 @@ While the vault is unlocked and sync is on, rounds run by themselves after a cha
 
 ## Acceptance criteria
 - [x] ADR-0032 accepted by the user (with the icon rule).
-- [ ] Core/shell: a round that reads and writes without holding the service (read, merge, conditional write, retry), with tests.
-- [ ] Triggers: debounce after a change, unlock/foreground, interval; one round at a time; back-off after failure (tests with a fake clock).
-- [ ] A top-bar icon while sync is on and either automatic sync is off or changes are not yet synced; it opens the Sync screen with the reason (tests).
-- [ ] Setting "Sync automatically" and the interval, per device.
-- [ ] Sync screen: last good time, last problem, warnings kept until seen; Sync now unchanged.
-- [ ] `docs/sync.md` updated: "Sync does not run by itself yet" replaced by what is true.
+- [x] Core/shell: a round that reads and writes without holding the service (read, merge, conditional write, retry), with tests.
+- [x] Triggers: debounce after a change, unlock/foreground, interval; one round at a time; back-off after failure (tests with a fake clock).
+- [x] A top-bar icon while sync is on and either automatic sync is off or changes are not yet synced; it opens the Sync screen with the reason (tests).
+- [x] Setting "Sync automatically" and the interval, per device.
+- [x] Sync screen: last good time, last problem, warnings kept until seen; Sync now unchanged.
+- [x] `docs/sync.md` updated: "Sync does not run by itself yet" replaced by what is true.
 
 ## Decisions & notes (append-only, dated)
 - 2026-12-02: Requested by the user. The earlier note stays: the service mutex is held during file access today; this task must fix that first.
 - 2026-12-02: Found while testing: the PC dialog only listed `.mfasync` files, but OneDrive on a phone kept `.txt`; joining now shows all files (done, no ADR needed).
 - 2026-12-02: ADR-0032 accepted by the user with one change: an icon on every device shows when automatic sync is off or a change is not yet synced.
+- 2026-12-03: User asked to build it, noting Android probably needs background tasks. Finding: the vault locks the moment the app leaves the screen (ADR-0003, ADR-0017) and the keys a round needs are gone then, so a background task could not merge or write anything (ADR-0032 already says so). What the phone gets instead: a round a few seconds after each change, so changes are normally synced before the user leaves; plus rounds on unlock and return. Open question for the user (not built): a short grace on leaving, when unsynced changes exist, to finish one round before locking. That needs a new ADR superseding the rule "a round is never started just to lock later".
+- 2026-12-03: Plan by phase: (A) round steps that do the file access outside the service lock (mfa-sync `RoundSteps`, registry shared across threads, shell `sync_now` without holding the mutex); (B) a scheduler as pure logic with a fake clock (change, unlock/foreground, interval, back-off, one at a time); (C) per-device settings and the "synced up to" marker in the sync state; (D) UI: top-bar icon, Sync screen status, settings; (E) docs.
 
 ## Progress log (append-only, dated)
 - 2026-12-02: Task and ADR-0032 (proposed) written. No code yet.
+- 2026-12-03: **Phases A and B done in the core and shell; the page does not use any of it yet.** `mfa_sync::RoundSteps` + `drive_round` (the round touches the vault only between file accesses; test shows the order read, merge, write, record); `sync_now` is now a free function over `ServiceAccess` (the app locks the service per call; tests hold it), the provider registry is an `Arc` and `ProviderKind`/`DocumentAccess` are `Send + Sync`. `VaultSession::user_edit_count` counts the user's edits only (a sync merge does not). `ipc/auto_sync.rs`: `Schedule` (pure rules: unlock/foreground ask at once, edits debounced 5 s with a separate edit deadline, interval after a good round, back-off 1 to 30 min after failures that edits and returning to the app do not cut short, one round at a time, `in_step`) and `SyncHealth` (last good time, problem since, warnings kept until seen). The ticker (1 s) asks `auto_sync_due` and runs the round on its own thread (`StopOnDrop` frees the schedule even on a panic). Per device settings `auto_sync` (default on) and `auto_sync_minutes` (1, 5, 15, 30; default 5) in device.json. `SyncStatusView.auto` (`AutoSyncView`: enabled, interval, in_step, needs_attention, last_good_ms, problem, warnings); new commands `set_auto_sync`, `sync_warnings_seen`. Shell 235 tests, core all green, clippy clean. A partial failure (one target of several) counts as a failed round for the back-off. Interactive actions (turn on, join, change sync password, move) still hold the service while they touch the file; only `sync_now` was made non-blocking.
+- 2026-12-03: **Phases C, D, E done.** UI: `useAutoSyncStatus` (status looked at every 5 s), icon beside Lock (`RefreshCw`, or `RefreshCwOff` when automatic sync is off; label and tooltip say why; opens the Sync screen), `AutoSyncSection` on the Sync screen (checkbox, interval, last synced, why not in step, problem, warnings with "I have seen this"), `set_auto_sync` and `sync_warnings_seen` in `client.ts`/`fake-api.ts`, tests (UI 383). `docs/sync.md` has an "Automatic sync" section and says plainly that nothing syncs while locked. The persisted "synced up to" marker of ADR-0032 was **not** built: after a restart the device counts as not in step until its first round works, which the unlock trigger runs at once, so the result is the same without a format change. Not tried in a real window or on the phone.
+- 2026-12-03: The user asked for the icon to show errors and warnings (done: an error shows a red alert icon, a warning an amber triangle, otherwise the sync icon, crossed out when automatic sync is off; a warning alone now shows the icon) and, for Android, background sync or at least sync after unlock and before lock. ADR-0036 (proposed) says why real background sync is rejected (a key outside the vault would make the sync file's secrecy depend on the Keystore) and proposes a bounded round before locking (Lock button; leaving the screen, 10 s, returning locks at once). Not built until the user accepts it. Checked: the account list already reloads every second, so changes a round brings in appear without more work.
+- 2026-12-03: User concern: without a sync before use, codes or structure changes can clash with changes not merged yet. Proposed in ADR-0037: look at every source after unlocking, a wait screen only when something is found, a confirmed way out, conflicts reported (merge rules unchanged). Also done at the user's request: Android back needs two presses within 2 seconds to leave the app ("Press back once more to close…", `MainActivity.onBackPressed`, only reached when the page has no screen open). Compiled in the debug APK build; not tried on the phone.
+- 2026-12-03: The user answered on ADR-0037: reopen or warn when the wait screen was left early (done in the ADR as a notice, not a forced screen), and a merge result page with actions per kind of difference (deleted: accept, reinstate, keep local, move to another sync; changed on both: side by side with times and options; exact duplicates not kept twice, a different folder is asked). ADR amended with these and with the points the user had not covered (see the ADR). No code yet.
 
 ## Next step
-The non-blocking round (after the folder work, TASK-0031).
+User to accept or change ADR-0036. If accepted: (1) Lock button asks for a round first (page overlay, `lock_after_sync`); (2) the shell's `Backgrounded` handling keeps the session for the round only, with the 10 s limit, locking on return; tests with the fake clock. Then the user tries the whole of automatic sync on PC and phone.

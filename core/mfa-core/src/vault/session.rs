@@ -74,6 +74,8 @@ struct Unlocked {
     data: VaultData,
     last_activity_ms: u64,
     dirty: bool,
+    /// How many changes the user has made since unlock; a sync's own changes are not counted.
+    user_edits: u64,
 }
 
 /// The vault key and entries exist in memory only between `unlock`/`create` and `lock`.
@@ -124,6 +126,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             data,
             last_activity_ms: self.clock.monotonic_ms(),
             dirty: false,
+            user_edits: 0,
         });
         Ok(())
     }
@@ -139,6 +142,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             data,
             last_activity_ms: self.clock.monotonic_ms(),
             dirty: false,
+            user_edits: 0,
         });
         Ok(())
     }
@@ -156,6 +160,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
             data,
             last_activity_ms: self.clock.monotonic_ms(),
             dirty: false,
+            user_edits: 0,
         });
         Ok(())
     }
@@ -255,6 +260,7 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
         unlocked.data.updated_at = now_unix;
         unlocked.last_activity_ms = now_monotonic;
         unlocked.dirty = true;
+        unlocked.user_edits += 1;
         Self::persist(unlocked, &mut self.storage, &mut self.rng)?;
         Ok(result)
     }
@@ -380,6 +386,16 @@ impl<S: Storage, C: Clock, R: Rng> VaultSession<S, C, R> {
     pub fn codes(&mut self, registry: &OtpRegistry) -> Result<Vec<EntryCode>, SessionError> {
         let now = self.clock.unix_ms();
         Ok(self.data()?.codes(registry, now))
+    }
+
+    /// How many changes the user has made since unlock, or 0 while locked. Changes that a sync
+    /// round makes are not counted, so a caller can tell "something new to send" from "a round
+    /// just merged".
+    #[must_use]
+    pub fn user_edit_count(&self) -> u64 {
+        self.unlocked
+            .as_ref()
+            .map_or(0, |unlocked| unlocked.user_edits)
     }
 
     /// True while the last change could not be saved.
@@ -716,6 +732,17 @@ mod tests {
             })
             .unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn only_the_users_edits_are_counted() {
+        let (mut session, _storage, _clock) = created(LockPolicy::default());
+        assert_eq!(session.user_edit_count(), 0);
+        session.edit(|data| data.entries.push(entry(1))).unwrap();
+        session.save().unwrap();
+        assert_eq!(session.user_edit_count(), 1);
+        session.lock();
+        assert_eq!(session.user_edit_count(), 0);
     }
 
     #[test]

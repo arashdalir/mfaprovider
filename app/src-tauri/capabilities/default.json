@@ -57,6 +57,8 @@
     "allow-sync-reveal-secret",
     "allow-sync-turn-off",
     "allow-sync-rename",
-    "allow-sync-set-default"
+    "allow-sync-set-default",
+    "allow-set-auto-sync",
+    "allow-sync-warnings-seen"
   ]
 }

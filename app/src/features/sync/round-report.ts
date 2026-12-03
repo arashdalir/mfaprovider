@@ -24,7 +24,9 @@ export function whatHappened({ wrote, local_changed }: SyncRoundView): string {
   return local_changed ? "Changes from the file are now on this device." : "Already up to date.";
 }
 
-export function warningsOf(round: SyncRoundView): string[] {
+export function warningsOf(
+  round: Pick<SyncRoundView, "older_than_seen" | "old_password_returned">,
+): string[] {
   const warnings: string[] = [];
   if (round.older_than_seen) {
     warnings.push(

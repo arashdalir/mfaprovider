@@ -36,3 +36,5 @@
 | [0033](0033-opening-the-project-link.md) | Opening the project link with the official opener plugin, only for one fixed address | proposed |
 | [0034](0034-sync-targets.md) | Sync targets: each folder syncs to its own file, on any provider (format v3, per-target sync rounds) | accepted |
 | [0035](0035-storage-provider-plugins.md) | Storage providers as plugins: one provider interface, local file built in, network providers as sandboxed WebAssembly plugins; spike first | proposed |
+| [0036](0036-sync-around-locking.md) | Sync before locking (Lock button, leaving the screen; 10 s, bounded) and after unlocking; no sync while locked, no keys outside the vault | proposed |
+| [0037](0037-check-sources-after-unlock.md) | Look for changes in every sync source after unlocking; wait screen when something is found, with a confirmed way out; conflicts reported, merge rules unchanged | proposed |

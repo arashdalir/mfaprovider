@@ -1,6 +1,6 @@
 # Sync: how your accounts get to your other devices
 
-> **Status: unfinished.** The app can turn sync on, join, sync when you press a button, show the sync secret and turn sync off, on computers and on Android phones. These screens pass automated tests but **have not yet been tried with a real file in the running app** (on a phone, the file access is new and untested with any cloud app). **Not built yet:** syncing by itself, changing the sync password, a new master key, repairing or moving the file, and finding conflicted copies. Sections below that need these say so. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
+> **Status: unfinished.** The app can turn sync on, join, sync when you press a button, show the sync secret and turn sync off, on computers and on Android phones. These screens pass automated tests but **have not yet been tried with a real file in the running app** (on a phone, the file access is new and untested with any cloud app). Sync also runs by itself while the vault is unlocked (see "Automatic sync"). **Not built yet:** syncing while the vault is locked or the app is in the background (by design, see below), changing the sync password, a new master key, repairing or moving the file, and finding conflicted copies. Sections below that need these say so. The design ([ADR-0018](adr/0018-sync-keys-secrets-and-merge-rules.md)) and the [file format](specs/sync-format-v1.md) are accepted; nothing here has had a security review.
 
 Add an account on one device and it appears on the others. There is no mfa-provider server: your devices share one **encrypted file** that you place where your own cloud app (or Syncthing, or similar) carries it between them. Sync is off until you turn it on.
 
@@ -67,7 +67,17 @@ You need three things: **the file**, **the sync secret** and **the sync password
 The new device keeps its own password and fingerprint unlock. Accounts that are identical on both sides are not doubled.
 
 ### Syncing
-Sync **does not run by itself yet**. Press **Sync now** after changing accounts, and on each other device to receive the change. Allow your cloud app time to carry the file.
+### Automatic sync
+While the vault is unlocked, a round runs by itself:
+- a few seconds after you stop changing things (several edits make one round),
+- when you unlock, and when you come back to the app,
+- every 1, 5, 15 or 30 minutes (default 5), to pick up what other devices wrote.
+
+Only one round runs at a time. A failure is quiet: the Sync screen shows when sync last worked and what has gone wrong since when, and the next try waits 1, 2, 4 … up to 30 minutes. **Sync now** always works and starts the waiting over. Warnings of a round (an older file than seen, an old sync password coming back) stay on the Sync screen until you press "I have seen this". The setting (on by default, and the interval) belongs to the device, not the vault.
+
+An icon beside **Lock** appears while sync is on and either automatic sync is off or this device has changes that are not synced yet (including since unlocking, until the first round worked). Press it to see why.
+
+**Locked or in the background, nothing syncs.** The keys a round needs exist only while the vault is unlocked, and the vault locks when the app leaves the screen (so on a phone, rounds happen while the app is open). Changes are normally synced a few seconds after you make them, so they are usually in the file before you leave. If you leave within those seconds, they are saved on the device and sent after the next unlock. Press **Sync now** and wait for it before leaving if you need a change on another device at once. Allow your cloud app time to carry the file.
 
 ### Several sync files: work and private apart
 ([ADR-0034](adr/0034-sync-targets.md).) A device can use more than one sync file, each called a **sync target**, each with its **own** sync secret and sync password and on its own provider: your private codes can go to OneDrive while your work codes go to a file your employer hosts, and a government folder later to a third place.

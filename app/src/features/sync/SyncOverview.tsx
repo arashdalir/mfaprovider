@@ -3,8 +3,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useApi } from "@/ipc/api-context";
 import { describeCode } from "@/ipc/error-message";
+import type { AutoSyncView } from "@/ipc/generated/AutoSyncView";
 import type { SyncTargetView } from "@/ipc/generated/SyncTargetView";
 
+import { AutoSyncSection } from "./AutoSyncSection";
 import { Problem } from "./Problem";
 import { runRound, warningsOf, whatHappened, type RoundReport } from "./round-report";
 import { TargetCard } from "./TargetCard";
@@ -12,11 +14,13 @@ import { TargetCard } from "./TargetCard";
 /** What there is to do while sync is on: every target, and adding another. */
 export function SyncOverview({
   targets,
+  auto,
   firstReport,
   onChanged,
   onAdd,
 }: {
   targets: SyncTargetView[];
+  auto: AutoSyncView;
   firstReport: RoundReport | null;
   onChanged: () => void;
   onAdd: () => void;
@@ -35,10 +39,7 @@ export function SyncOverview({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm">{targets.length === 1 ? "Sync is on." : "Sync is on, in several places."}</p>
-      <p className="text-sm text-muted-foreground">
-        Sync does not run by itself yet. Press "Sync now" after changes, here and on your other
-        devices.
-      </p>
+      <AutoSyncSection auto={auto} onChanged={onChanged} />
       <Button className="self-start" disabled={busy} onClick={() => void syncNow()}>
         {busy ? "Syncing…" : "Sync now"}
       </Button>

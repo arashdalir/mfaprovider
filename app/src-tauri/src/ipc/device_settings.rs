@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use super::auto_sync::{AutoSyncSettings, DEFAULT_INTERVAL_MINUTES};
+
 pub const DEFAULT_REPROMPT_DAYS: u32 = 7;
 pub const MAX_REPROMPT_DAYS: u32 = 365;
 
@@ -17,6 +19,9 @@ pub struct DeviceSettings {
     /// Unix milliseconds of the last unlock or enabling with the device password.
     pub last_password_ms: i64,
     pub reprompt_days: u32,
+    /// Whether sync rounds start by themselves (ADR-0032).
+    pub auto_sync: bool,
+    pub auto_sync_minutes: u32,
 }
 
 impl Default for DeviceSettings {
@@ -25,11 +30,21 @@ impl Default for DeviceSettings {
             biometric_enabled: false,
             last_password_ms: 0,
             reprompt_days: DEFAULT_REPROMPT_DAYS,
+            auto_sync: true,
+            auto_sync_minutes: DEFAULT_INTERVAL_MINUTES,
         }
     }
 }
 
 impl DeviceSettings {
+    #[must_use]
+    pub const fn auto_sync_settings(&self) -> AutoSyncSettings {
+        AutoSyncSettings {
+            enabled: self.auto_sync,
+            interval_minutes: self.auto_sync_minutes,
+        }
+    }
+
     /// True once biometrics has gone `reprompt_days` without the device password.
     #[must_use]
     pub fn password_due(&self, now_ms: i64) -> bool {
@@ -131,6 +146,8 @@ mod tests {
             biometric_enabled: true,
             last_password_ms: 42,
             reprompt_days: 3,
+            auto_sync: false,
+            auto_sync_minutes: 15,
         };
         store.save(&wanted).unwrap();
         assert_eq!(store.load(), wanted);

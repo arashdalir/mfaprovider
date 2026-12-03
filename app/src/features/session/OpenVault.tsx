@@ -12,7 +12,9 @@ import { ImportScreen } from "@/features/import/ImportScreen";
 import { SideMenu } from "@/features/menu/SideMenu";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { idleLockSeconds, loadSettings } from "@/features/settings/settings";
+import { SyncIcon } from "@/features/sync/SyncIcon";
 import { SyncScreen } from "@/features/sync/SyncScreen";
+import { useAutoSyncStatus } from "@/features/sync/useAutoSyncStatus";
 import type { Theme } from "@/features/theme/theme";
 import { useApi } from "@/ipc/api-context";
 import { useBack } from "@/lib/use-back";
@@ -44,6 +46,7 @@ export function OpenVault({
   useActivityReporter();
   const [view, setView] = useState<View>({ kind: "list" });
   const [menuOpen, setMenuOpen] = useState(false);
+  const sync = useAutoSyncStatus();
   const backToList = () => setView({ kind: "list" });
   const goTo = (next: View) => {
     setMenuOpen(false);
@@ -98,7 +101,10 @@ export function OpenVault({
           <Menu />
         </Button>
         <Button onClick={() => setView({ kind: "add" })}>Add account</Button>
-        <Button variant="outline" className="ml-auto" onClick={onLock}>
+        {sync?.auto.needs_attention && (
+          <SyncIcon auto={sync.auto} onOpen={() => goTo({ kind: "sync" })} />
+        )}
+        <Button variant="outline" className={sync?.auto.needs_attention ? undefined : "ml-auto"} onClick={onLock}>
           Lock
         </Button>
       </div>

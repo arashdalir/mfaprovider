@@ -21,12 +21,19 @@ use super::error::{IpcError, IpcErrorCode};
 use super::folder_service::{FolderChangesRequest, FolderView, NewFolderRequest};
 use super::service::{VaultService, decode_base64_file};
 use super::sync_file::DocumentAccess;
+use super::sync_service::{self, ServiceAccess};
 use crate::platform::{OsRng, SystemClock, tuned_kdf_params};
 use crate::sync_dialog;
 
 pub type Service = VaultService<FileStorage, SystemClock, OsRng>;
 
 pub struct AppState(Mutex<Service>);
+
+impl ServiceAccess<FileStorage, SystemClock, OsRng> for AppState {
+    fn with<T>(&self, action: impl FnOnce(&mut Service) -> T) -> T {
+        action(&mut self.service())
+    }
+}
 
 impl AppState {
     pub fn new(
@@ -424,7 +431,7 @@ pub async fn sync_cancel(state: State<'_, AppState>) -> Result<(), IpcError> {
 
 #[tauri::command]
 pub async fn sync_now(state: State<'_, AppState>) -> Result<SyncRoundView, IpcError> {
-    state.service().sync_now()
+    sync_service::sync_now(&*state)
 }
 
 #[tauri::command]
@@ -459,6 +466,21 @@ pub async fn sync_rename(
     name: String,
 ) -> Result<(), IpcError> {
     state.service().sync_rename(&target, &name)
+}
+
+#[tauri::command]
+pub async fn set_auto_sync(
+    state: State<'_, AppState>,
+    enabled: bool,
+    interval_minutes: u32,
+) -> Result<(), IpcError> {
+    state.service().set_auto_sync(enabled, interval_minutes)
+}
+
+#[tauri::command]
+pub async fn sync_warnings_seen(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state.service().sync_warnings_seen();
+    Ok(())
 }
 
 #[tauri::command]

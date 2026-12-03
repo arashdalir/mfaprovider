@@ -10,6 +10,8 @@ use mfa_core::vault::{
     Clock, EntryChanges, KdfParams, LockPolicy, NewEntry, ProviderConfig, Rng, Storage,
     SystemEvent, VaultSession,
 };
+use std::sync::Arc;
+
 use mfa_sync::ProviderRegistry;
 use zeroize::Zeroizing;
 
@@ -20,6 +22,7 @@ use mfa_formats::migration::{is_migration_link, parse_migration_link};
 use mfa_formats::otpauth::parse_otpauth;
 use mfa_formats::qr::{MAX_FILE_BYTES, decode_qr_image};
 
+use super::auto_sync::{Schedule, SyncHealth};
 use super::device_settings::{MemorySettings, SettingsStore};
 use super::dto::{
     DraftEditsRequest, DraftView, DuplicateKind, DuplicateView, EntryChangesRequest, EntryView,
@@ -46,8 +49,11 @@ pub struct VaultService<S: Storage, C: Clock, R: Rng> {
     /// Sync being set up, and the file chosen for it. Dropped when the vault locks.
     pub(super) pending_sync: Option<PendingSync>,
     pub(super) chosen_sync_file: Option<ProviderConfig>,
-    pub(super) providers: ProviderRegistry,
+    /// Shared, so a round can open a provider and use it after letting go of the service.
+    pub(super) providers: Arc<ProviderRegistry>,
     picker_excuse: PickerExcuse,
+    pub(super) schedule: Schedule,
+    pub(super) health: SyncHealth,
 }
 
 struct PendingImport {
@@ -68,6 +74,8 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
             chosen_sync_file: None,
             providers: builtin_registry(Box::new(NoDocuments)),
             picker_excuse: PickerExcuse::default(),
+            schedule: Schedule::default(),
+            health: SyncHealth::default(),
         }
     }
 
@@ -140,6 +148,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.lock_if_picker_overstayed();
         let now = self.now();
         self.picker_excuse.returned(now);
+        self.schedule.foregrounded(now.monotonic_ms);
     }
 
     fn lock_if_picker_overstayed(&mut self) {
@@ -149,7 +158,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         }
     }
 
-    fn now(&self) -> Now {
+    pub(super) fn now(&self) -> Now {
         Now {
             monotonic_ms: self.clock.monotonic_ms(),
             unix_ms: self.clock.unix_ms(),

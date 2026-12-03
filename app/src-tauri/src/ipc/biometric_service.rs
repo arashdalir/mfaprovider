@@ -3,6 +3,7 @@
 use mfa_core::biometric::{Availability, BiometricError, BiometricProvider};
 use mfa_core::vault::{Clock, Rng, Storage};
 
+use super::auto_sync::Schedule;
 use super::device_settings::{DeviceSettings, MAX_REPROMPT_DAYS, SettingsStore};
 use super::dto::BiometricStatus;
 use super::error::{IpcError, IpcErrorCode};
@@ -18,6 +19,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     ) -> Self {
         self.biometrics = provider;
         self.device = store;
+        self.schedule = Schedule::new(self.device.load().auto_sync_settings());
         self
     }
 

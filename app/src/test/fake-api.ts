@@ -2,6 +2,20 @@ import { vi } from "vitest";
 
 import type { VaultApi } from "@/ipc/api-context";
 
+import type { AutoSyncView } from "@/ipc/generated/AutoSyncView";
+
+/** Automatic sync on, the last round worked and nothing is waiting. */
+export const IN_STEP: AutoSyncView = {
+  enabled: true,
+  interval_minutes: 5,
+  in_step: true,
+  needs_attention: false,
+  last_good_ms: 1_700_000_000_000,
+  problem: null,
+  older_than_seen: false,
+  old_password_returned: false,
+};
+
 /** An API whose every call resolves to nothing, unless overridden; calls are recorded by vi.fn. */
 export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
   const resolved = () => vi.fn().mockResolvedValue(undefined);
@@ -52,7 +66,12 @@ export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
     importPreview: vi.fn().mockResolvedValue({ items: [], skipped: [] }),
     importApply: vi.fn().mockResolvedValue({ added: 0, replaced: 0, skipped: 0 }),
     importDiscard: resolved(),
-    syncStatus: vi.fn().mockResolvedValue({ enabled: false, location: null, targets: [] }),
+    syncStatus: vi.fn().mockResolvedValue({
+      enabled: false,
+      location: null,
+      targets: [],
+      auto: IN_STEP,
+    }),
     chooseSyncFile: vi.fn().mockResolvedValue(null),
     syncBeginTurnOn: vi.fn().mockResolvedValue({ sync_secret_text: "", qr_svg: null }),
     syncFinishTurnOn: resolved(),
@@ -70,6 +89,8 @@ export function fakeApi(overrides: Partial<VaultApi> = {}): VaultApi {
     syncTurnOff: resolved(),
     syncRename: resolved(),
     syncSetDefault: resolved(),
+    setAutoSync: resolved(),
+    syncWarningsSeen: resolved(),
     ...overrides,
   };
 }

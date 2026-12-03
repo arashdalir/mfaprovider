@@ -1,5 +1,6 @@
 use mfa_core::vault::{
-    Clock, KdfParams, ProviderConfig, Rng, Storage, SyncError, SyncId, SyncStep, VaultSession,
+    Clock, KdfParams, ProviderConfig, Rng, Storage, SyncError, SyncId, SyncStep, Upload,
+    VaultSession,
 };
 use thiserror::Error;
 
@@ -89,15 +90,36 @@ pub fn move_round<S: Storage, C: Clock, R: Rng>(
     Ok(session.commit_move(pending, &found.bytes)?)
 }
 
-fn run<S: Storage, C: Clock, R: Rng>(
-    session: &mut VaultSession<S, C, R>,
+/// The parts of a round that need the vault. A caller that shares the vault between threads
+/// implements this so that it holds the vault only inside each call, never while the provider
+/// reads or writes a file, which can take long (ADR-0032).
+pub trait RoundSteps {
+    /// Merges the file that was read into the vault.
+    ///
+    /// # Errors
+    /// As [`VaultSession::sync`]; also if the vault was locked since the round began.
+    fn merge(&mut self, file: &[u8]) -> Result<SyncStep, SyncError>;
+
+    /// Notes that `upload` is now in the file.
+    ///
+    /// # Errors
+    /// As [`VaultSession::record_upload`].
+    fn record(&mut self, upload: &Upload) -> Result<(), SyncError>;
+}
+
+/// Runs a round: read, merge, write only if the file is still the version that was read, and
+/// start over a few times if it is not. `steps` is called between the file accesses only.
+///
+/// # Errors
+/// See [`RoundError`].
+pub fn drive_round(
     provider: &mut (impl StorageProvider + ?Sized),
-    mut step: impl FnMut(&mut VaultSession<S, C, R>, &[u8]) -> Result<SyncStep, SyncError>,
+    steps: &mut impl RoundSteps,
 ) -> Result<RoundOutcome, RoundError> {
     let mut outcome = RoundOutcome::default();
     for _ in 0..ATTEMPTS {
         let found = provider.read()?.ok_or(RoundError::Missing)?;
-        let result = step(session, &found.bytes)?;
+        let result = steps.merge(&found.bytes)?;
         outcome.local_changed |= result.local_changed;
         outcome.older_than_seen |= result.older_than_seen;
         outcome.old_password_returned |= result.old_password_returned;
@@ -106,7 +128,7 @@ fn run<S: Storage, C: Clock, R: Rng>(
         };
         match provider.replace(&upload.file, &found.version) {
             Ok(_) => {
-                session.record_upload(&upload)?;
+                steps.record(&upload)?;
                 outcome.wrote = true;
                 return Ok(outcome);
             }
@@ -115,4 +137,31 @@ fn run<S: Storage, C: Clock, R: Rng>(
         }
     }
     Err(RoundError::KeepsChanging)
+}
+
+/// The steps of a round on a vault the caller holds for the whole round.
+struct InSession<'a, S: Storage, C: Clock, R: Rng, M> {
+    session: &'a mut VaultSession<S, C, R>,
+    merge: M,
+}
+
+impl<S: Storage, C: Clock, R: Rng, M> RoundSteps for InSession<'_, S, C, R, M>
+where
+    M: FnMut(&mut VaultSession<S, C, R>, &[u8]) -> Result<SyncStep, SyncError>,
+{
+    fn merge(&mut self, file: &[u8]) -> Result<SyncStep, SyncError> {
+        (self.merge)(self.session, file)
+    }
+
+    fn record(&mut self, upload: &Upload) -> Result<(), SyncError> {
+        self.session.record_upload(upload)
+    }
+}
+
+fn run<S: Storage, C: Clock, R: Rng>(
+    session: &mut VaultSession<S, C, R>,
+    provider: &mut (impl StorageProvider + ?Sized),
+    merge: impl FnMut(&mut VaultSession<S, C, R>, &[u8]) -> Result<SyncStep, SyncError>,
+) -> Result<RoundOutcome, RoundError> {
+    drive_round(provider, &mut InSession { session, merge })
 }

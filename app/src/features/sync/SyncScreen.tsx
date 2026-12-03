@@ -12,6 +12,8 @@ import type { RoundReport } from "./round-report";
 import { SyncOverview } from "./SyncOverview";
 import { TurnOnSync } from "./TurnOnSync";
 
+const REFRESH_MS = 5_000;
+
 type Flow = "turn-on" | "join";
 type Start = (flow: Flow) => void;
 
@@ -49,6 +51,7 @@ export function SyncScreen({ onClose }: { onClose: () => void }) {
     ) : (
       <SyncOverview
         targets={status.targets}
+        auto={status.auto}
         firstReport={firstReport}
         onAdd={() => setFlow("turn-on")}
         onChanged={() => {
@@ -106,6 +109,9 @@ function useSyncStatus() {
 
   useEffect(() => {
     void refresh();
+    // Rounds run by themselves, so what the screen says is looked at again.
+    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
+    return () => window.clearInterval(timer);
   }, [refresh]);
 
   return { status, problem, refresh };

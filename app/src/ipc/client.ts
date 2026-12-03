@@ -112,6 +112,9 @@ export const ipc = {
     call<void>("sync_turn_off", { target, devicePassword, keepRecords }),
   syncRename: (target: string, name: string) => call<void>("sync_rename", { target, name }),
   syncSetDefault: (target: string) => call<void>("sync_set_default", { target }),
+  setAutoSync: (enabled: boolean, intervalMinutes: number) =>
+    call<void>("set_auto_sync", { enabled, intervalMinutes }),
+  syncWarningsSeen: () => call<void>("sync_warnings_seen"),
   recordActivity: () => call<void>("record_activity"),
   setIdleLock: (seconds: number | null) => call<void>("set_idle_lock", { seconds }),
   listEntries: () => call<EntryView[]>("list_entries"),

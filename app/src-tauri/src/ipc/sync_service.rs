@@ -2,15 +2,21 @@
 //! never names a file: it is the one chosen in the app's own dialog, or the one stored in
 //! the vault (ADR-0026).
 
+use std::marker::PhantomData;
+use std::sync::Arc;
+
 use mfa_core::vault::{
     Clock, KdfParams, LeaveRecords, PendingJoin, PendingSyncSetup, ProviderConfig, Rng, Storage,
-    SyncError, SyncId, SyncSecret, SyncStatus,
+    SyncError, SyncId, SyncSecret, SyncStatus, SyncStep, Upload,
 };
-use mfa_sync::{ProviderError, RoundOutcome, StorageProvider, sync_round};
+use mfa_sync::{
+    ProviderError, ProviderRegistry, RoundOutcome, RoundSteps, StorageProvider, drive_round,
+};
 
+use super::auto_sync::{INTERVAL_CHOICES_MINUTES, SyncHealth};
 use super::dto::{
-    RevealedSyncSecret, SyncFailureView, SyncJoinPreview, SyncRoundView, SyncStatusView,
-    SyncTargetView,
+    AutoSyncView, RevealedSyncSecret, SyncFailureView, SyncJoinPreview, SyncProblemView,
+    SyncRoundView, SyncStatusView, SyncTargetView,
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::service::VaultService;
@@ -25,12 +31,161 @@ pub(super) enum PendingSync {
     Join(Box<PendingJoin>),
 }
 
+/// How a round reaches the service. A round needs the service only between file accesses, so
+/// the app's own implementation locks it for each call and lets go while a file is read or
+/// written: a slow cloud file then never freezes the screens (ADR-0032).
+pub trait ServiceAccess<S: Storage, C: Clock + Clone, R: Rng> {
+    fn with<T>(&self, action: impl FnOnce(&mut VaultService<S, C, R>) -> T) -> T;
+}
+
+/// Syncs every target, one after the other. A target that fails does not stop the others:
+/// it is named in the result. Only when every target fails is that an error, the first
+/// one's, so that a device with one target hears about it as before.
+///
+/// # Errors
+/// The vault is locked, sync is off, or every target failed.
+pub fn sync_now<S: Storage, C: Clock + Clone, R: Rng>(
+    access: &impl ServiceAccess<S, C, R>,
+) -> Result<SyncRoundView, IpcError> {
+    let (statuses, providers, edits_at_start) = access.with(|service| {
+        service.require_unlocked()?;
+        let statuses = service.session.sync_statuses()?;
+        if statuses.is_empty() {
+            return Err(IpcError::from(SyncError::NotEnabled));
+        }
+        Ok((
+            statuses,
+            Arc::clone(&service.providers),
+            service.session.user_edit_count(),
+        ))
+    })?;
+    let mut view = SyncRoundView::from(RoundOutcome::default());
+    let mut first_error = None;
+    for status in &statuses {
+        match sync_target(access, &providers, status.id) {
+            Ok(outcome) => combine(&mut view, outcome),
+            Err(error) => {
+                view.failed.push(failure(status, &error));
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    let result = match first_error {
+        Some(error) if view.failed.len() == statuses.len() => Err(error),
+        _ => Ok(view),
+    };
+    access.with(|service| service.round_ended(edits_at_start, &result));
+    result
+}
+
+fn sync_target<S: Storage, C: Clock + Clone, R: Rng>(
+    access: &impl ServiceAccess<S, C, R>,
+    providers: &ProviderRegistry,
+    target: SyncId,
+) -> Result<RoundOutcome, IpcError> {
+    let config = access.with(|service| service.session.sync_provider(target))?;
+    let mut provider = providers.open(&config)?;
+    let mut steps = SharedSteps {
+        access,
+        target,
+        vault: PhantomData,
+    };
+    Ok(drive_round(&mut provider, &mut steps)?)
+}
+
+/// Names the service types a [`SharedSteps`] is for, without holding any.
+type Of<S, C, R> = PhantomData<fn() -> (S, C, R)>;
+
+/// The vault's side of a round, each call holding the service only for its own length.
+struct SharedSteps<'a, A, S, C, R> {
+    access: &'a A,
+    target: SyncId,
+    vault: Of<S, C, R>,
+}
+
+impl<A, S, C, R> RoundSteps for SharedSteps<'_, A, S, C, R>
+where
+    A: ServiceAccess<S, C, R>,
+    S: Storage,
+    C: Clock + Clone,
+    R: Rng,
+{
+    fn merge(&mut self, file: &[u8]) -> Result<SyncStep, SyncError> {
+        self.access
+            .with(|service| service.session.sync(self.target, file))
+    }
+
+    fn record(&mut self, upload: &Upload) -> Result<(), SyncError> {
+        self.access
+            .with(|service| service.session.record_upload(upload))
+    }
+}
+
 impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     /// Gives the service the phone's documents, for a sync file that is one (ADR-0029).
     #[must_use]
     pub fn with_documents(mut self, documents: Box<dyn DocumentAccess>) -> Self {
         self.providers = builtin_registry(documents);
         self
+    }
+
+    /// Notes how a round went, for the schedule and for the Sync screen.
+    fn round_ended(&mut self, edits_at_start: u64, result: &Result<SyncRoundView, IpcError>) {
+        let now = self.now();
+        let succeeded = result.as_ref().is_ok_and(|view| view.failed.is_empty());
+        self.schedule
+            .round_ended(succeeded, edits_at_start, now.monotonic_ms);
+        self.health.record(result, now.unix_ms);
+    }
+
+    /// Called every second by the shell's ticker. True when a round is due now: the caller then
+    /// runs [`sync_now`] and afterwards [`Self::auto_sync_stopped`].
+    pub fn auto_sync_due(&mut self) -> bool {
+        let now = self.now().monotonic_ms;
+        let unlocked = self.session.is_unlocked();
+        self.schedule
+            .observe(unlocked, self.session.user_edit_count(), now);
+        if !unlocked {
+            self.health = SyncHealth::default();
+        }
+        let due = self.schedule.is_due(now) && self.has_targets();
+        if due {
+            self.schedule.started();
+        }
+        due
+    }
+
+    pub fn auto_sync_stopped(&mut self) {
+        self.schedule.stopped();
+    }
+
+    fn has_targets(&mut self) -> bool {
+        self.session
+            .sync_statuses()
+            .is_ok_and(|statuses| !statuses.is_empty())
+    }
+
+    pub fn set_auto_sync(&mut self, enabled: bool, interval_minutes: u32) -> Result<(), IpcError> {
+        if !INTERVAL_CHOICES_MINUTES.contains(&interval_minutes) {
+            return Err(IpcError::invalid_input(
+                "that is not one of the sync intervals",
+            ));
+        }
+        let mut settings = self.device.load();
+        settings.auto_sync = enabled;
+        settings.auto_sync_minutes = interval_minutes;
+        self.device
+            .save(&settings)
+            .map_err(|_| IpcError::new(IpcErrorCode::StorageFailed))?;
+        let now = self.now().monotonic_ms;
+        self.schedule
+            .change_settings(settings.auto_sync_settings(), now);
+        Ok(())
+    }
+
+    /// The user has read the warnings of earlier rounds.
+    pub fn sync_warnings_seen(&mut self) {
+        self.health.warnings_seen();
     }
 
     pub fn sync_status(&mut self) -> Result<SyncStatusView, IpcError> {
@@ -47,7 +202,9 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
                 is_default: status.is_default,
             });
         }
+        let auto = self.auto_sync_view(!targets.is_empty());
         Ok(SyncStatusView {
+            auto,
             enabled: !targets.is_empty(),
             location: targets
                 .iter()
@@ -55,6 +212,28 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
                 .map(|target| target.location.clone()),
             targets,
         })
+    }
+
+    fn auto_sync_view(&self, sync_on: bool) -> AutoSyncView {
+        let settings = self.schedule.settings();
+        let in_step = self.schedule.in_step();
+        AutoSyncView {
+            enabled: settings.enabled,
+            interval_minutes: settings.interval_minutes,
+            in_step,
+            needs_attention: sync_on
+                && (!settings.enabled
+                    || !in_step
+                    || self.health.older_than_seen
+                    || self.health.old_password_returned),
+            last_good_ms: self.health.last_good_unix_ms,
+            problem: self.health.problem.map(|problem| SyncProblemView {
+                code: problem.code,
+                since_ms: problem.since_unix_ms,
+            }),
+            older_than_seen: self.health.older_than_seen,
+            old_password_returned: self.health.old_password_returned,
+        }
     }
 
     /// For the file dialog only: never to be reached with a path the page supplied. Returns
@@ -151,38 +330,6 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     pub fn sync_cancel(&mut self) {
         self.pending_sync = None;
         self.chosen_sync_file = None;
-    }
-
-    /// Syncs every target, one after the other. A target that fails does not stop the others:
-    /// it is named in the result. Only when every target fails is that an error, the first
-    /// one's, so that a device with one target hears about it as before.
-    pub fn sync_now(&mut self) -> Result<SyncRoundView, IpcError> {
-        self.require_unlocked()?;
-        let statuses = self.session.sync_statuses()?;
-        if statuses.is_empty() {
-            return Err(SyncError::NotEnabled.into());
-        }
-        let mut view = SyncRoundView::from(RoundOutcome::default());
-        let mut first_error = None;
-        for status in &statuses {
-            match self.sync_target(status.id) {
-                Ok(outcome) => combine(&mut view, outcome),
-                Err(error) => {
-                    view.failed.push(failure(status, &error));
-                    first_error.get_or_insert(error);
-                }
-            }
-        }
-        match first_error {
-            Some(error) if view.failed.len() == statuses.len() => Err(error),
-            _ => Ok(view),
-        }
-    }
-
-    fn sync_target(&mut self, target: SyncId) -> Result<RoundOutcome, IpcError> {
-        let config = self.session.sync_provider(target)?;
-        let mut provider = self.providers.open(&config)?;
-        Ok(sync_round(&mut self.session, target, &mut provider)?)
     }
 
     pub fn sync_reveal_secret(

@@ -2,6 +2,7 @@
 //! file picker handed out on a phone (ADR-0029). Which one is kept in the vault's provider setting.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use mfa_core::vault::{MAX_SYNC_FILE_LENGTH, ProviderConfig};
 use mfa_sync::{
@@ -15,7 +16,7 @@ const DOCUMENT_PROVIDER: &str = "android-document";
 const URI_SETTING: &str = "uri";
 
 /// The phone's way of reaching documents. Only the platform implements it for real.
-pub trait DocumentAccess: Send {
+pub trait DocumentAccess: Send + Sync {
     /// The document's bytes, `None` if it is gone or empty (a document just made by the
     /// system's "create" dialog is empty; a person's "empty" file often holds a blank line). At most `limit` bytes are read; one more than
     /// that tells the caller the document is too large.
@@ -84,11 +85,11 @@ impl From<SetupError> for IpcError {
 
 /// Every kind of storage this build can reach: files on this device, and on a phone the
 /// documents its file picker hands out.
-pub fn builtin_registry(documents: Box<dyn DocumentAccess>) -> ProviderRegistry {
+pub fn builtin_registry(documents: Box<dyn DocumentAccess>) -> Arc<ProviderRegistry> {
     let mut registry = ProviderRegistry::new();
     registry.register(FileKind);
     registry.register(DocumentKind { documents });
-    registry
+    Arc::new(registry)
 }
 
 /// The phone's documents as a kind of storage (ADR-0029).
@@ -334,7 +335,7 @@ mod tests {
         ));
     }
 
-    fn registry(documents: FakeDocuments) -> ProviderRegistry {
+    fn registry(documents: FakeDocuments) -> Arc<ProviderRegistry> {
         builtin_registry(Box::new(documents))
     }
 

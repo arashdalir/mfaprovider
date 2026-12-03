@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiContext, type VaultApi } from "@/ipc/api-context";
 import { IpcCallError, type IpcErrorCode } from "@/ipc/client";
 import { goBack } from "@/lib/back-stack";
-import { fakeApi } from "@/test/fake-api";
+import { IN_STEP, fakeApi } from "@/test/fake-api";
 
 import { SECRET_VISIBLE_MS } from "./ShowSyncSecret";
 import { SyncScreen } from "./SyncScreen";
@@ -14,8 +14,8 @@ const FILE = "C:\\Cloud\\mfa-provider.mfasync";
 const PASSPHRASE = "a long sync passphrase";
 const SECRET = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23";
 const TARGET = { id: "t1", name: "Sync", location: FILE, is_default: true };
-const ON = { enabled: true, location: FILE, targets: [TARGET] };
-const OFF = { enabled: false, location: null, targets: [] };
+const ON = { enabled: true, location: FILE, targets: [TARGET], auto: IN_STEP };
+const OFF = { enabled: false, location: null, targets: [], auto: IN_STEP };
 
 const refusal = (code: IpcErrorCode, message: string | null = null) =>
   new IpcCallError({ code, message });
@@ -316,11 +316,12 @@ describe("sync turned on", () => {
   const on = (overrides: Partial<VaultApi> = {}) =>
     open({ syncStatus: vi.fn().mockResolvedValue(ON), ...overrides });
 
-  it("shows where the file is and that sync does not run by itself", async () => {
+  it("shows where the file is and that sync runs by itself", async () => {
     on();
 
     expect(await screen.findByText(FILE)).toBeInTheDocument();
-    expect(screen.getByText(/does not run by itself yet/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Sync automatically/ })).toBeChecked();
+    expect(screen.getByText(/Last synced at/)).toBeInTheDocument();
   });
 
   it.each([
@@ -428,7 +429,7 @@ describe("the sync screen", () => {
 
 describe("several sync targets", () => {
   const WORK = { id: "t2", name: "Employer", location: "//work/vault.mfasync", is_default: false };
-  const TWO = { enabled: true, location: FILE, targets: [TARGET, WORK] };
+  const TWO = { enabled: true, location: FILE, targets: [TARGET, WORK], auto: IN_STEP };
   const two = (overrides: Partial<VaultApi> = {}) =>
     open({ syncStatus: vi.fn().mockResolvedValue(TWO), ...overrides });
 
@@ -510,5 +511,59 @@ describe("several sync targets", () => {
     expect(await screen.findByRole("button", { name: "Choose where to keep the file…" })).toBeEnabled();
     await click(user, "Join an existing sync file…");
     expect(await screen.findByRole("button", { name: "Choose the sync file…" })).toBeEnabled();
+  });
+});
+
+describe("automatic sync", () => {
+  const WITH = (auto: Partial<typeof IN_STEP>) => ({ ...ON, auto: { ...IN_STEP, ...auto } });
+
+  it("turns it off and sets the interval for this device", async () => {
+    const { api, user } = open({ syncStatus: vi.fn().mockResolvedValue(ON) });
+    await user.click(await screen.findByRole("checkbox", { name: /Sync automatically/ }));
+    expect(api.setAutoSync).toHaveBeenCalledWith(false, 5);
+    await user.selectOptions(screen.getByLabelText(/Look for changes/), "15");
+    expect(api.setAutoSync).toHaveBeenLastCalledWith(true, 15);
+  });
+
+  it("says why the device is not in step, and when sync last worked", async () => {
+    open({
+      syncStatus: vi.fn().mockResolvedValue(
+        WITH({
+          in_step: false,
+          needs_attention: true,
+          problem: { code: "sync_file_missing", since_ms: 1_700_000_000_000 },
+        }),
+      ),
+    });
+    expect(await screen.findByText(/Sync has not worked since/)).toBeInTheDocument();
+    expect(screen.getByText(/not where it was expected/)).toBeInTheDocument();
+  });
+
+  it("says it is off, and that Sync now is then needed", async () => {
+    open({
+      syncStatus: vi.fn().mockResolvedValue(WITH({ enabled: false, needs_attention: true })),
+    });
+    expect(await screen.findByText(/Automatic sync is off on this device/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Look for changes/)).toBeDisabled();
+  });
+
+  it("keeps a warning until the user has seen it", async () => {
+    const { api, user } = open({
+      syncStatus: vi.fn().mockResolvedValue(WITH({ older_than_seen: true })),
+    });
+    expect(await screen.findByText(/older than one this device has seen/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "I have seen this" }));
+    expect(api.syncWarningsSeen).toHaveBeenCalled();
+  });
+
+  it("is looked at again every few seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const syncStatus = vi.fn().mockResolvedValue(ON);
+    open({ syncStatus });
+    await screen.findByText(FILE);
+    const calls = syncStatus.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(syncStatus.mock.calls.length).toBeGreaterThan(calls);
+    vi.useRealTimers();
   });
 });

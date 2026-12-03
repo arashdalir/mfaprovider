@@ -15,7 +15,7 @@ pub enum SetupError {
 
 /// One kind of storage (a file on this device, a cloud service). The sync core meets every kind
 /// through this and [`StorageProvider`], so it cannot tell a built-in kind from another.
-pub trait ProviderKind: Send {
+pub trait ProviderKind: Send + Sync {
     /// The name stored in the vault's provider setting; never changes once released.
     fn kind(&self) -> &'static str;
 

@@ -1,5 +1,6 @@
 //! The narrow, typed surface between the UI and the core (ADR-0012).
 
+pub mod auto_sync;
 pub mod biometric_service;
 pub mod commands;
 pub mod device_settings;
