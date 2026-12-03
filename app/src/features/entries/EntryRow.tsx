@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical, Pencil } from "lucide-react";
+import { Eye, EyeOff, GripVertical, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { CARD_CLASS, CARD_TITLE_CLASS, COMPACT_CARD_CLASS, ItemBadge } from "@/components/ItemCard";
+import { CARD_CLASS, CARD_TITLE_CLASS, ItemBadge } from "@/components/ItemCard";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -10,8 +10,9 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import type { EntryView } from "@/ipc/client";
+import { cn } from "@/lib/utils";
 
-import type { GripHandlers } from "./drag";
+import { DROP_ENTRY_ATTRIBUTE, type GripHandlers } from "./drag";
 import type { StartWith } from "./EntryForm";
 import { formatCode } from "./format";
 
@@ -37,16 +38,15 @@ export interface EntryRowProps {
   folderName?: string;
   /** When true the code stays masked until the user presses Show. */
   hideCodes: boolean;
-  /** A half-width card: the code sits on its own line and the order arrows are left out. */
+  /** Cards sit two to a row: the code is set smaller. */
   compact?: boolean;
   onCopy: (code: string) => void;
   onNextCode: () => void;
   /** Opens the account's editor, optionally at one of its actions. */
   onEdit: (startWith?: StartWith) => void;
-  /** Absent while the list is filtered, when moving would be ambiguous. */
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-  /** Absent while the list is filtered; lets the account be dragged onto a folder. */
+  /** Another account is being dragged over this one. */
+  dropHere?: boolean;
+  /** Absent while the list is filtered; lets the account be dragged onto a folder or another account. */
   grip?: GripHandlers;
   /** Present while accounts are being selected: shows a checkbox instead of the grip. */
   selection?: { selected: boolean; onToggle: () => void };
@@ -64,8 +64,7 @@ export function EntryRow({
   onCopy,
   onNextCode,
   onEdit,
-  onMoveUp,
-  onMoveDown,
+  dropHere = false,
   grip,
   selection,
   onSelect,
@@ -86,64 +85,65 @@ export function EntryRow({
       onNextCode={onNextCode}
     />
   );
+  const lead = selection ? (
+    <input
+      type="checkbox"
+      aria-label={`Select ${title}`}
+      className="size-5 shrink-0 accent-primary"
+      checked={selection.selected}
+      onChange={selection.onToggle}
+    />
+  ) : (
+    grip && (
+      <button
+        type="button"
+        aria-label={`Move ${title}: drag into a folder or onto another account`}
+        className="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground active:cursor-grabbing"
+        {...grip}
+      >
+        <GripVertical className="size-5" />
+      </button>
+    )
+  );
+  const heading = (
+    <div className="flex min-w-0 flex-1 items-start gap-1">
+      <div className="min-w-0 flex-1">
+        <p className={CARD_TITLE_CLASS}>{title}</p>
+        {folderName !== undefined && (
+          <p className="truncate text-xs text-muted-foreground">In {folderName}</p>
+        )}
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="-my-1 -mr-1"
+        aria-label={`Edit ${title}`}
+        onClick={() => onEdit()}
+      >
+        <Pencil />
+      </Button>
+    </div>
+  );
+  const badge = <ItemBadge>{entry.issuer.trim().charAt(0).toUpperCase() || "?"}</ItemBadge>;
   return (
     <ContextMenu>
       <ContextMenuTrigger
-        render={<li className={compact ? COMPACT_CARD_CLASS : CARD_CLASS} />}
-      >
-        {selection && (
-          <input
-            type="checkbox"
-            aria-label={`Select ${title}`}
-            className="size-5 shrink-0 accent-primary"
-            checked={selection.selected}
-            onChange={selection.onToggle}
+        render={
+          <li
+            {...{ [DROP_ENTRY_ATTRIBUTE]: entry.id }}
+            className={cn(
+              CARD_CLASS,
+              dropHere && "border-primary ring-2 ring-primary",
+            )}
           />
-        )}
-        {grip && !selection && (
-          <button
-            type="button"
-            aria-label={`Drag ${title} into a folder`}
-            className="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground active:cursor-grabbing"
-            {...grip}
-          >
-            <GripVertical className="size-5" />
-          </button>
-        )}
-        <ItemBadge>{entry.issuer.trim().charAt(0).toUpperCase() || "?"}</ItemBadge>
-        <div className="min-w-0 flex-1">
-          <p className={CARD_TITLE_CLASS}>{title}</p>
-          {folderName !== undefined && (
-            <p className="truncate text-xs text-muted-foreground">In {folderName}</p>
-          )}
-          {!compact && codeArea}
+        }
+      >
+        {badge}
+        {heading}
+        <div className="flex w-full items-center gap-1">
+          {lead}
+          <div className="min-w-0 flex-1">{codeArea}</div>
         </div>
-        <Button variant="ghost" size="icon" aria-label={`Edit ${title}`} onClick={() => onEdit()}>
-          <Pencil />
-        </Button>
-        {compact && <div className="w-full">{codeArea}</div>}
-        {!compact && (
-        <div className="flex flex-col">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Move ${title} up`}
-            disabled={!onMoveUp}
-            onClick={onMoveUp}
-          >
-            <ChevronUp />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Move ${title} down`}
-            disabled={!onMoveDown}
-            onClick={onMoveDown}
-          >
-            <ChevronDown />
-          </Button>
-        </div>
-        )}
       </ContextMenuTrigger>
       <EntryMenu
         entry={entry}

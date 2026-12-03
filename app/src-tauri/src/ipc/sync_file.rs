@@ -1,17 +1,16 @@
-//! Where the sync file is: a path on a computer, a document the system's file picker handed
-//! out on a phone (ADR-0029). Which one is kept in the vault's provider setting.
+//! The built-in kinds of storage: a path on a computer (from mfa-sync), a document the system's
+//! file picker handed out on a phone (ADR-0029). Which one is kept in the vault's provider setting.
 
 use std::path::PathBuf;
 
 use mfa_core::vault::{MAX_SYNC_FILE_LENGTH, ProviderConfig};
 use mfa_sync::{
-    FileProvider, Guarantee, Guarantees, ProviderError, Snapshot, StorageProvider, Version,
+    FileKind, Guarantee, Guarantees, ProviderError, ProviderKind, ProviderRegistry, SetupError,
+    Snapshot, StorageProvider, Version,
 };
 
 use super::error::{IpcError, IpcErrorCode};
 
-const FILE_PROVIDER: &str = "file";
-const PATH_SETTING: &str = "path";
 const DOCUMENT_PROVIDER: &str = "android-document";
 const URI_SETTING: &str = "uri";
 
@@ -45,6 +44,8 @@ impl DocumentAccess for NoDocuments {
     }
 }
 
+/// What the file dialog hands out: somewhere to keep the sync file, before it is a provider
+/// setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncFile {
     Path(PathBuf),
@@ -64,84 +65,71 @@ impl SyncFile {
     /// If a path cannot be written as text.
     pub fn config(&self) -> Result<ProviderConfig, IpcError> {
         match self {
-            Self::Path(path) => {
-                let text = path
-                    .to_str()
-                    .ok_or_else(|| IpcError::invalid_input("the file's path cannot be stored"))?;
-                Ok(ProviderConfig::new(FILE_PROVIDER, [(PATH_SETTING, text)]))
+            Self::Path(path) => Ok(FileKind::config(path)?),
+            Self::Document(uri) => Ok(DocumentKind::config(uri)),
+        }
+    }
+}
+
+impl From<SetupError> for IpcError {
+    fn from(error: SetupError) -> Self {
+        match error {
+            SetupError::PathNotText => Self::invalid_input("the file's path cannot be stored"),
+            SetupError::UnknownKind(_) | SetupError::MissingSetting(_) => {
+                Self::new(IpcErrorCode::Unsupported)
             }
-            Self::Document(uri) => Ok(ProviderConfig::new(
-                DOCUMENT_PROVIDER,
-                [(URI_SETTING, uri.as_str())],
-            )),
-        }
-    }
-
-    /// # Errors
-    /// [`IpcErrorCode::Unsupported`] for a provider this build does not know.
-    pub fn from_config(config: &ProviderConfig) -> Result<Self, IpcError> {
-        let found = match config.kind() {
-            FILE_PROVIDER => config
-                .setting(PATH_SETTING)
-                .map(|path| Self::Path(PathBuf::from(path))),
-            DOCUMENT_PROVIDER => config
-                .setting(URI_SETTING)
-                .map(|uri| Self::Document(uri.to_owned())),
-            _ => None,
-        };
-        found.ok_or_else(|| IpcError::new(IpcErrorCode::Unsupported))
-    }
-
-    /// For the screen. A document's address says nothing a person can use.
-    #[must_use]
-    pub fn shown(&self) -> String {
-        match self {
-            Self::Path(path) => path.display().to_string(),
-            Self::Document(_) => "the file you chose on this phone".to_owned(),
-        }
-    }
-
-    #[must_use]
-    pub fn provider<'a>(&'a self, documents: &'a dyn DocumentAccess) -> AnyProvider<'a> {
-        match self {
-            Self::Path(path) => AnyProvider::File(FileProvider::new(path)),
-            Self::Document(uri) => AnyProvider::Document(DocumentProvider { documents, uri }),
         }
     }
 }
 
-pub enum AnyProvider<'a> {
-    File(FileProvider),
-    Document(DocumentProvider<'a>),
+/// Every kind of storage this build can reach: files on this device, and on a phone the
+/// documents its file picker hands out.
+pub fn builtin_registry(documents: Box<dyn DocumentAccess>) -> ProviderRegistry {
+    let mut registry = ProviderRegistry::new();
+    registry.register(FileKind);
+    registry.register(DocumentKind { documents });
+    registry
 }
 
-impl StorageProvider for AnyProvider<'_> {
-    fn guarantees(&self) -> Guarantees {
-        match self {
-            Self::File(provider) => provider.guarantees(),
-            Self::Document(provider) => provider.guarantees(),
-        }
+/// The phone's documents as a kind of storage (ADR-0029).
+pub struct DocumentKind {
+    documents: Box<dyn DocumentAccess>,
+}
+
+impl DocumentKind {
+    fn config(uri: &str) -> ProviderConfig {
+        ProviderConfig::new(DOCUMENT_PROVIDER, [(URI_SETTING, uri)])
     }
 
-    fn read(&mut self) -> Result<Option<Snapshot>, ProviderError> {
-        match self {
-            Self::File(provider) => provider.read(),
-            Self::Document(provider) => provider.read(),
-        }
+    fn uri(config: &ProviderConfig) -> Result<&str, SetupError> {
+        config
+            .setting(URI_SETTING)
+            .ok_or(SetupError::MissingSetting(URI_SETTING))
+    }
+}
+
+impl ProviderKind for DocumentKind {
+    fn kind(&self) -> &'static str {
+        DOCUMENT_PROVIDER
     }
 
-    fn replace(&mut self, bytes: &[u8], expected: &Version) -> Result<Version, ProviderError> {
-        match self {
-            Self::File(provider) => provider.replace(bytes, expected),
-            Self::Document(provider) => provider.replace(bytes, expected),
-        }
+    fn label(&self) -> &'static str {
+        "A file on this phone"
     }
 
-    fn create(&mut self, bytes: &[u8]) -> Result<Version, ProviderError> {
-        match self {
-            Self::File(provider) => provider.create(bytes),
-            Self::Document(provider) => provider.create(bytes),
-        }
+    fn open<'a>(
+        &'a self,
+        config: &'a ProviderConfig,
+    ) -> Result<Box<dyn StorageProvider + 'a>, SetupError> {
+        Ok(Box::new(DocumentProvider {
+            documents: &*self.documents,
+            uri: Self::uri(config)?,
+        }))
+    }
+
+    /// A document's address says nothing a person can use.
+    fn location(&self, config: &ProviderConfig) -> Result<String, SetupError> {
+        Self::uri(config).map(|_| "the file you chose on this phone".to_owned())
     }
 }
 
@@ -346,32 +334,31 @@ mod tests {
         ));
     }
 
+    fn registry(documents: FakeDocuments) -> ProviderRegistry {
+        builtin_registry(Box::new(documents))
+    }
+
     #[test]
-    fn what_the_vault_stores_finds_the_same_file_again() {
-        for file in [
-            SyncFile::Path(PathBuf::from("/cloud/a.mfasync")),
-            SyncFile::Document(URI.to_owned()),
-        ] {
-            let config = file.config().unwrap();
-            assert_eq!(SyncFile::from_config(&config).unwrap(), file);
-        }
+    fn what_the_vault_stores_finds_the_same_document_again() {
+        let documents = FakeDocuments::with(URI, b"there");
+        let registry = registry(documents);
+        let config = SyncFile::Document(URI.to_owned()).config().unwrap();
+        let found = registry.open(&config).unwrap().read().unwrap().unwrap();
+        assert_eq!(found.bytes, b"there");
     }
 
     #[test]
     fn an_unknown_provider_is_unsupported() {
+        let registry = registry(FakeDocuments::default());
         let config = ProviderConfig::new("webdav", [("url", "https://x")]);
-        assert_eq!(
-            SyncFile::from_config(&config).unwrap_err().code,
-            IpcErrorCode::Unsupported
-        );
+        let error = IpcError::from(registry.location(&config).unwrap_err());
+        assert_eq!(error.code, IpcErrorCode::Unsupported);
     }
 
     #[test]
     fn a_document_is_never_shown_by_its_address() {
-        assert!(
-            !SyncFile::Document(URI.to_owned())
-                .shown()
-                .contains("content:")
-        );
+        let registry = registry(FakeDocuments::default());
+        let config = SyncFile::Document(URI.to_owned()).config().unwrap();
+        assert!(!registry.location(&config).unwrap().contains("content:"));
     }
 }

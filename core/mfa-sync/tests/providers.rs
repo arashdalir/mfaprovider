@@ -86,3 +86,28 @@ fn a_file_larger_than_any_sync_file_is_not_loaded() {
         .unwrap();
     assert_eq!(FileProvider::new(path).read(), Err(ProviderError::TooLarge));
 }
+
+#[test]
+fn the_file_kind_finds_the_same_file_from_what_the_vault_stores() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("vault.mfasync");
+    let config = mfa_sync::FileKind::config(&path).unwrap();
+    let mut registry = mfa_sync::ProviderRegistry::new();
+    registry.register(mfa_sync::FileKind);
+
+    registry.open(&config).unwrap().create(b"one").unwrap();
+
+    assert_eq!(std::fs::read(&path).unwrap(), b"one");
+    assert_eq!(registry.location(&config).unwrap(), path.to_str().unwrap());
+}
+
+#[test]
+fn the_file_kind_needs_a_path() {
+    let mut registry = mfa_sync::ProviderRegistry::new();
+    registry.register(mfa_sync::FileKind);
+    let config = mfa_core::vault::ProviderConfig::new("file", []);
+    assert_eq!(
+        registry.location(&config).unwrap_err(),
+        mfa_sync::SetupError::MissingSetting("path")
+    );
+}

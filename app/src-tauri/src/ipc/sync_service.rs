@@ -3,8 +3,8 @@
 //! the vault (ADR-0026).
 
 use mfa_core::vault::{
-    Clock, KdfParams, LeaveRecords, PendingJoin, PendingSyncSetup, Rng, Storage, SyncError, SyncId,
-    SyncSecret, SyncStatus,
+    Clock, KdfParams, LeaveRecords, PendingJoin, PendingSyncSetup, ProviderConfig, Rng, Storage,
+    SyncError, SyncId, SyncSecret, SyncStatus,
 };
 use mfa_sync::{ProviderError, RoundOutcome, StorageProvider, sync_round};
 
@@ -14,13 +14,13 @@ use super::dto::{
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::service::VaultService;
-use super::sync_file::{DocumentAccess, SyncFile};
+use super::sync_file::{DocumentAccess, SyncFile, builtin_registry};
 
 /// Something the user has started and not yet confirmed. Dropped when the vault locks.
 pub(super) enum PendingSync {
     TurnOn {
         setup: Box<PendingSyncSetup>,
-        file: SyncFile,
+        file: ProviderConfig,
     },
     Join(Box<PendingJoin>),
 }
@@ -29,7 +29,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     /// Gives the service the phone's documents, for a sync file that is one (ADR-0029).
     #[must_use]
     pub fn with_documents(mut self, documents: Box<dyn DocumentAccess>) -> Self {
-        self.documents = documents;
+        self.providers = builtin_registry(documents);
         self
     }
 
@@ -37,7 +37,9 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.require_unlocked()?;
         let mut targets = Vec::new();
         for status in self.session.sync_statuses()? {
-            let location = self.configured_file(status.id)?.shown();
+            let location = self
+                .providers
+                .location(&self.session.sync_provider(status.id)?)?;
             targets.push(SyncTargetView {
                 id: encode_target(status.id),
                 name: status.name,
@@ -55,12 +57,15 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         })
     }
 
-    /// For the file dialog only: never to be reached with a path the page supplied.
-    pub fn sync_file_chosen(&mut self, file: impl Into<SyncFile>) -> Result<(), IpcError> {
+    /// For the file dialog only: never to be reached with a path the page supplied. Returns
+    /// where the file is, for the screen.
+    pub fn sync_file_chosen(&mut self, file: impl Into<SyncFile>) -> Result<String, IpcError> {
         self.require_unlocked()?;
+        let config = file.into().config()?;
+        let shown = self.providers.location(&config)?;
         self.pending_sync = None;
-        self.chosen_sync_file = Some(file.into());
-        Ok(())
+        self.chosen_sync_file = Some(config);
+        Ok(shown)
     }
 
     /// Prepares sync in a new file, as another target if there already is one, and shows the
@@ -72,12 +77,12 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     ) -> Result<RevealedSyncSecret, IpcError> {
         self.require_unlocked()?;
         let file = self.chosen_file()?;
-        if file.provider(&*self.documents).read()?.is_some() {
+        if self.providers.open(&file)?.read()?.is_some() {
             return Err(IpcError::new(IpcErrorCode::SyncFileExists));
         }
         let setup = self
             .session
-            .prepare_new_sync(sync_password, file.config()?, kdf)?;
+            .prepare_new_sync(sync_password, file.clone(), kdf)?;
         let shown = RevealedSyncSecret::of(setup.sync_secret());
         let setup = Box::new(setup);
         self.pending_sync = Some(PendingSync::TurnOn { setup, file });
@@ -90,7 +95,8 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         let Some(PendingSync::TurnOn { setup, file }) = &self.pending_sync else {
             return Err(nothing_pending());
         };
-        file.provider(&*self.documents)
+        self.providers
+            .open(file)?
             .create(setup.file())
             .map_err(|error| match error {
                 ProviderError::Conflict => IpcError::new(IpcErrorCode::SyncFileExists),
@@ -113,13 +119,14 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         self.require_unlocked()?;
         let file = self.chosen_file()?;
         let secret = SyncSecret::parse(secret)?;
-        let found = file
-            .provider(&*self.documents)
+        let found = self
+            .providers
+            .open(&file)?
             .read()?
             .ok_or(IpcError::new(IpcErrorCode::SyncFileMissing))?;
-        let pending =
-            self.session
-                .prepare_join(&found.bytes, secret, sync_password, file.config()?)?;
+        let pending = self
+            .session
+            .prepare_join(&found.bytes, secret, sync_password, file)?;
         let preview = self.session.preview_join(&pending)?;
         self.pending_sync = Some(PendingSync::Join(Box::new(pending)));
         Ok(SyncJoinPreview::from(preview))
@@ -173,8 +180,8 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
     }
 
     fn sync_target(&mut self, target: SyncId) -> Result<RoundOutcome, IpcError> {
-        let file = self.configured_file(target)?;
-        let mut provider = file.provider(&*self.documents);
+        let config = self.session.sync_provider(target)?;
+        let mut provider = self.providers.open(&config)?;
         Ok(sync_round(&mut self.session, target, &mut provider)?)
     }
 
@@ -221,15 +228,10 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
         Ok(self.session.set_default_sync(parse_target(target)?)?)
     }
 
-    fn chosen_file(&self) -> Result<SyncFile, IpcError> {
+    fn chosen_file(&self) -> Result<ProviderConfig, IpcError> {
         self.chosen_sync_file
             .clone()
             .ok_or_else(|| IpcError::invalid_input("no sync file has been chosen"))
-    }
-
-    /// Where the vault says the sync file of `target` is.
-    fn configured_file(&mut self, target: SyncId) -> Result<SyncFile, IpcError> {
-        SyncFile::from_config(&self.session.sync_provider(target)?)
     }
 }
 

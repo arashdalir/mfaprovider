@@ -75,13 +75,23 @@ export function EntryList({
     }
   }
 
-  const { drag, gripFor } = useEntryDrag((entryId, folderId) => {
-    const dropped = entries?.find((entry) => entry.id === entryId);
-    if (dropped && dropped.folder_id !== folderId) {
-      void run(() => api.putEntryInFolder(entryId, folderId));
-    }
-  });
-  const overFolder = drag?.over ? drag.over.folderId : undefined;
+  const { drag, gripFor } = useEntryDrag(
+    (entryId, folderId) => {
+      const dropped = entries?.find((entry) => entry.id === entryId);
+      if (dropped && dropped.folder_id !== folderId) {
+        void run(() => api.putEntryInFolder(entryId, folderId));
+      }
+    },
+    (entryId, otherId) => {
+      const position = entries?.findIndex((entry) => entry.id === otherId) ?? -1;
+      if (position >= 0) {
+        void run(() => api.moveEntry(entryId, position));
+      }
+    },
+  );
+  const over = drag?.over ?? null;
+  const overFolder = over && "folderId" in over ? over.folderId : undefined;
+  const overEntry = over && "entryId" in over ? over.entryId : undefined;
 
   if (entries === null) {
     return error ? (
@@ -102,9 +112,6 @@ export function EntryList({
         ? entry.folder_id === null || !folderNames.has(entry.folder_id)
         : entry.folder_id === open.id,
     );
-
-  const globalOf = (other: EntryView) =>
-    entries.findIndex((candidate) => candidate.id === other.id);
 
   /** The name of the folder an account is in, if that folder exists. */
   const folderOf = (entry: EntryView) =>
@@ -134,9 +141,7 @@ export function EntryList({
   };
 
   function rows() {
-    return visible.map((entry, index) => {
-      const before = visible[index - 1];
-      const after = visible[index + 1];
+    return visible.map((entry) => {
       return (
         <EntryRow
           key={entry.id}
@@ -170,16 +175,7 @@ export function EntryList({
           onCopy={(code) => void run(() => copy(code), "Code copied. It will be cleared shortly.")}
           onNextCode={() => void run(() => api.advanceCounter(entry.id))}
           onEdit={(startWith) => onEdit(entry, startWith)}
-          onMoveUp={
-            !searching && before
-              ? () => void run(() => api.moveEntry(entry.id, globalOf(before)))
-              : undefined
-          }
-          onMoveDown={
-            !searching && after
-              ? () => void run(() => api.moveEntry(entry.id, globalOf(after)))
-              : undefined
-          }
+          dropHere={overEntry === entry.id && drag?.entryId !== entry.id}
         />
       );
     });
@@ -289,7 +285,6 @@ export function EntryList({
                     setOpenId(folder.id);
                   }}
                   onEdit={() => onEditFolder(folder)}
-                  compact={twoColumns}
                   keptIn={keptIn(folder)}
                 />
               ))
@@ -301,7 +296,6 @@ export function EntryList({
                   onOpen={() => setOpenId(folder.id)}
                   onEdit={() => onEditFolder(folder)}
                   dropHere={overFolder === folder.id}
-                  compact={twoColumns}
                   keptIn={keptIn(folder)}
                 />
               ))}

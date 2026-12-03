@@ -5,9 +5,11 @@ pub mod conformance;
 mod file;
 mod memory;
 mod provider;
+mod registry;
 mod round;
 
-pub use file::FileProvider;
+pub use file::{FileKind, FileProvider};
 pub use memory::MemoryProvider;
 pub use provider::{Guarantee, Guarantees, ProviderError, Snapshot, StorageProvider, Version};
+pub use registry::{ProviderKind, ProviderRegistry, SetupError};
 pub use round::{change_password_round, move_round, sync_round, RoundError, RoundOutcome};

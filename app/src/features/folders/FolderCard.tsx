@@ -1,6 +1,6 @@
 import { Pencil } from "lucide-react";
 
-import { CARD_CLASS, CARD_TITLE_CLASS, COMPACT_CARD_CLASS } from "@/components/ItemCard";
+import { CARD_CLASS, CARD_TITLE_CLASS } from "@/components/ItemCard";
 import { Button } from "@/components/ui/button";
 import { DROP_ATTRIBUTE } from "@/features/entries/drag";
 import type { FolderView } from "@/ipc/generated/FolderView";
@@ -13,15 +13,12 @@ export function countText(count: number): string {
 }
 
 /**
- * A folder on the list: it shows its icon, name and how many accounts it holds. When `compact`
- * it has the same half-width shape as an account's card: name on top, the count on its own line.
- */
+/** A folder on the list: its icon and name on the first line, how many accounts it holds on the second. */
 export function FolderCard({
   folder,
   onOpen,
   onEdit,
   dropHere = false,
-  compact = false,
   keptIn,
 }: {
   folder: FolderView;
@@ -29,7 +26,6 @@ export function FolderCard({
   onEdit: () => void;
   /** An account is being dragged over this folder. */
   dropHere?: boolean;
-  compact?: boolean;
   /** Where the folder is kept, when there is more than one place to choose from. */
   keptIn?: string;
 }) {
@@ -42,7 +38,7 @@ export function FolderCard({
   return (
     <li
       {...{ [DROP_ATTRIBUTE]: folder.id }}
-      className={cn(compact ? COMPACT_CARD_CLASS : CARD_CLASS, dropHere && "border-primary ring-2 ring-primary")}
+      className={cn(CARD_CLASS, dropHere && "border-primary ring-2 ring-primary")}
     >
       <button
         type="button"
@@ -53,13 +49,12 @@ export function FolderCard({
         <FolderBadge color={folder.color} icon={folder.icon} />
         <span className="min-w-0 flex-1">
           <span className={`block ${CARD_TITLE_CLASS}`}>{folder.name}</span>
-          {!compact && count}
         </span>
       </button>
       <Button variant="ghost" size="icon" aria-label={`Edit folder ${folder.name}`} onClick={onEdit}>
         <Pencil />
       </Button>
-      {compact && <div className="w-full">{count}</div>}
+      <div className="w-full">{count}</div>
     </li>
   );
 }

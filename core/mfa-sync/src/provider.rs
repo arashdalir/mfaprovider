@@ -75,3 +75,21 @@ pub trait StorageProvider {
     /// [`ProviderError::Unavailable`].
     fn create(&mut self, bytes: &[u8]) -> Result<Version, ProviderError>;
 }
+
+impl<P: StorageProvider + ?Sized> StorageProvider for Box<P> {
+    fn guarantees(&self) -> Guarantees {
+        (**self).guarantees()
+    }
+
+    fn read(&mut self) -> Result<Option<Snapshot>, ProviderError> {
+        (**self).read()
+    }
+
+    fn replace(&mut self, bytes: &[u8], expected: &Version) -> Result<Version, ProviderError> {
+        (**self).replace(bytes, expected)
+    }
+
+    fn create(&mut self, bytes: &[u8]) -> Result<Version, ProviderError> {
+        (**self).create(bytes)
+    }
+}

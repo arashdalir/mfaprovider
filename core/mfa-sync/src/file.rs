@@ -1,11 +1,56 @@
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use mfa_core::vault::{Storage, MAX_SYNC_FILE_LENGTH};
+use mfa_core::vault::{ProviderConfig, Storage, MAX_SYNC_FILE_LENGTH};
 use mfa_storage::FileStorage;
 
 use crate::provider::{Guarantee, Guarantees, ProviderError, Snapshot, StorageProvider, Version};
+use crate::registry::{ProviderKind, SetupError};
+
+const KIND: &str = "file";
+const PATH_SETTING: &str = "path";
+
+/// The built-in kind for [`FileProvider`]: a file on this computer, or on a net-mounted drive.
+pub struct FileKind;
+
+impl FileKind {
+    /// What the vault stores to find `path` again.
+    ///
+    /// # Errors
+    /// [`SetupError::PathNotText`] if the path cannot be written as text.
+    pub fn config(path: &Path) -> Result<ProviderConfig, SetupError> {
+        let text = path.to_str().ok_or(SetupError::PathNotText)?;
+        Ok(ProviderConfig::new(KIND, [(PATH_SETTING, text)]))
+    }
+
+    fn path(config: &ProviderConfig) -> Result<&str, SetupError> {
+        config
+            .setting(PATH_SETTING)
+            .ok_or(SetupError::MissingSetting(PATH_SETTING))
+    }
+}
+
+impl ProviderKind for FileKind {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn label(&self) -> &'static str {
+        "A file on this device"
+    }
+
+    fn open<'a>(
+        &'a self,
+        config: &'a ProviderConfig,
+    ) -> Result<Box<dyn StorageProvider + 'a>, SetupError> {
+        Ok(Box::new(FileProvider::new(Self::path(config)?)))
+    }
+
+    fn location(&self, config: &ProviderConfig) -> Result<String, SetupError> {
+        Self::path(config).map(str::to_owned)
+    }
+}
 
 /// A sync file on this computer, for instance in a folder that a cloud app keeps in step.
 pub struct FileProvider {

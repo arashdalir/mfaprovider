@@ -382,8 +382,7 @@ pub async fn choose_sync_file(
     let Some(file) = sync_dialog::pick(&window, purpose).await else {
         return Ok(None);
     };
-    let shown = file.shown();
-    state.service().sync_file_chosen(file)?;
+    let shown = state.service().sync_file_chosen(file)?;
     Ok(Some(shown))
 }
 

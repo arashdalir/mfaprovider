@@ -35,3 +35,4 @@
 | [0032](0032-automatic-sync.md) | Automatic sync rounds: while unlocked, after changes, on return and by interval; quiet failures; per-device setting | accepted |
 | [0033](0033-opening-the-project-link.md) | Opening the project link with the official opener plugin, only for one fixed address | proposed |
 | [0034](0034-sync-targets.md) | Sync targets: each folder syncs to its own file, on any provider (format v3, per-target sync rounds) | accepted |
+| [0035](0035-storage-provider-plugins.md) | Storage providers as plugins: one provider interface, local file built in, network providers as sandboxed WebAssembly plugins; spike first | proposed |

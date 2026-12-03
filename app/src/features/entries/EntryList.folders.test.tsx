@@ -163,7 +163,7 @@ describe("dragging an account", () => {
 
   it("puts an account into the folder it is dropped on", async () => {
     const { api } = open();
-    const grip = await screen.findByRole("button", { name: "Drag Bank · alice into a folder" });
+    const grip = await screen.findByRole("button", { name: /^Move Bank · alice/ });
     const folderCard = screen.getByRole("button", { name: "Open folder Games" });
 
     dragTo(grip, folderCard);
@@ -174,7 +174,7 @@ describe("dragging an account", () => {
   it("takes an account out of the open folder when it is dropped on the header", async () => {
     const { api, user } = open();
     await user.click(await screen.findByRole("button", { name: "Open folder Work" }));
-    const grip = await screen.findByRole("button", { name: "Drag GitHub · alice into a folder" });
+    const grip = await screen.findByRole("button", { name: /^Move GitHub · alice/ });
     const header = screen.getByRole("heading", { name: "Work" }).parentElement;
 
     dragTo(grip, header);
@@ -185,7 +185,7 @@ describe("dragging an account", () => {
   it("does nothing when dropped on the folder it is already in or on plain space", async () => {
     const { api, user } = open();
     await user.click(await screen.findByRole("button", { name: "Open folder Work" }));
-    const grip = await screen.findByRole("button", { name: "Drag GitHub · alice into a folder" });
+    const grip = await screen.findByRole("button", { name: /^Move GitHub · alice/ });
 
     dragTo(grip, document.body);
 
@@ -287,29 +287,28 @@ describe("two cards to a row", () => {
     await screen.findByText("Bank · alice");
 
     expect(screen.getByRole("list")).toHaveClass("grid-cols-2");
-    expect(screen.queryByRole("button", { name: /^Move .* up$/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy code for Bank · alice" })).toBeInTheDocument();
   });
 
-  it("keeps one card per row by default, with the order arrows", async () => {
+  it("keeps one card per row by default", async () => {
     open();
     await screen.findByText("Bank · alice");
 
     expect(screen.getByRole("list")).not.toHaveClass("grid-cols-2");
-    expect(screen.getByRole("button", { name: "Move Bank · alice up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Move Bank · alice/ })).toBeInTheDocument();
   });
 });
 
 describe("two cards to a row: one size for folders and accounts", () => {
-  it("gives a folder card and an account card the same card shape", async () => {
-    window.localStorage.setItem("mfa-settings", JSON.stringify({ twoColumns: true }));
+  it.each([true, false])("gives a folder card and an account card the same shape (two columns: %s)", async (twoColumns) => {
+    window.localStorage.setItem("mfa-settings", JSON.stringify({ twoColumns }));
     open();
     await screen.findByText("Bank · alice");
 
     const folderCard = screen.getByRole("button", { name: "Open folder Work" }).closest("li");
     const accountCard = screen.getByText("Bank · alice").closest("li");
-    expect(folderCard).toHaveClass("min-h-24", "p-2");
-    expect(accountCard).toHaveClass("min-h-24", "p-2");
+    expect(folderCard).toHaveClass("min-h-24", "p-2.5");
+    expect(accountCard).toHaveClass("min-h-24", "p-2.5");
     expect(folderCard?.className).toBe(accountCard?.className);
   });
 

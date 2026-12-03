@@ -7,8 +7,10 @@ use base64::engine::general_purpose::STANDARD;
 use mfa_core::biometric::{BiometricProvider, NoBiometrics};
 use mfa_core::otp::OtpRegistry;
 use mfa_core::vault::{
-    Clock, EntryChanges, KdfParams, LockPolicy, NewEntry, Rng, Storage, SystemEvent, VaultSession,
+    Clock, EntryChanges, KdfParams, LockPolicy, NewEntry, ProviderConfig, Rng, Storage,
+    SystemEvent, VaultSession,
 };
+use mfa_sync::ProviderRegistry;
 use zeroize::Zeroizing;
 
 use mfa_formats::archive::{is_zip, read_single_file};
@@ -28,7 +30,7 @@ use super::dto::{
 };
 use super::error::{IpcError, IpcErrorCode};
 use super::picker_excuse::{Now, PickerExcuse};
-use super::sync_file::{DocumentAccess, NoDocuments, SyncFile};
+use super::sync_file::{NoDocuments, builtin_registry};
 use super::sync_service::PendingSync;
 
 pub struct VaultService<S: Storage, C: Clock, R: Rng> {
@@ -43,8 +45,8 @@ pub struct VaultService<S: Storage, C: Clock, R: Rng> {
     pending_import: Option<PendingImport>,
     /// Sync being set up, and the file chosen for it. Dropped when the vault locks.
     pub(super) pending_sync: Option<PendingSync>,
-    pub(super) chosen_sync_file: Option<SyncFile>,
-    pub(super) documents: Box<dyn DocumentAccess>,
+    pub(super) chosen_sync_file: Option<ProviderConfig>,
+    pub(super) providers: ProviderRegistry,
     picker_excuse: PickerExcuse,
 }
 
@@ -64,7 +66,7 @@ impl<S: Storage, C: Clock + Clone, R: Rng> VaultService<S, C, R> {
             pending_import: None,
             pending_sync: None,
             chosen_sync_file: None,
-            documents: Box::new(NoDocuments),
+            providers: builtin_registry(Box::new(NoDocuments)),
             picker_excuse: PickerExcuse::default(),
         }
     }

@@ -149,31 +149,40 @@ describe("EntryList", () => {
     expect(api.advanceCounter).toHaveBeenCalledWith("7");
   });
 
-  it("moves accounts up and down, not past the ends", async () => {
+  it("moves an account to the place of the one its handle is dropped on", async () => {
     const { api } = show([github, google, steam]);
     await screen.findByText(/GitHub/);
-    expect(screen.getByRole("button", { name: "Move GitHub · alice up" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Move Steam · gamer down" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Move Google · bob up" }));
-    expect(api.moveEntry).toHaveBeenCalledWith("2", 0);
-    await userEvent.click(screen.getByRole("button", { name: "Move Google · bob down" }));
-    expect(api.moveEntry).toHaveBeenCalledWith("2", 2);
+    const handle = screen.getByRole("button", { name: /^Move Steam · gamer/ });
+    const target = screen.getByText(/GitHub/).closest("li") as HTMLElement;
+    document.elementFromPoint = vi.fn(() => target);
+    fireEvent.pointerDown(handle, { clientX: 1, clientY: 1, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 2, clientY: 2, pointerId: 1 });
+    expect(api.moveEntry).toHaveBeenCalledWith("3", 0);
   });
 
-  it("does not offer moving while the list is filtered", async () => {
+  it("has no order arrows", async () => {
+    show([github, google]);
+    await screen.findByText(/GitHub/);
+    expect(screen.queryByRole("button", { name: / (up|down)$/ })).not.toBeInTheDocument();
+  });
+
+  it("does not offer the handle while the list is filtered", async () => {
     show([github, google]);
     await screen.findByText(/GitHub/);
     await userEvent.type(screen.getByRole("searchbox"), "goo");
-    const row = screen.getByText(/Google/).closest("li") as HTMLElement;
-    expect(within(row).getByRole("button", { name: /down/ })).toBeDisabled();
-    expect(within(row).getByRole("button", { name: /up/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
   });
 
   it("shows a failed move and keeps the list", async () => {
     show([github, google], {
       moveEntry: vi.fn().mockRejectedValue(new IpcCallError({ code: "storage_failed", message: null })),
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Move Google · bob up" }));
+    await screen.findByText(/GitHub/);
+    const handle = screen.getByRole("button", { name: /^Move Google · bob/ });
+    const target = screen.getByText(/GitHub/).closest("li") as HTMLElement;
+    document.elementFromPoint = vi.fn(() => target);
+    fireEvent.pointerDown(handle, { clientX: 1, clientY: 1, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 2, clientY: 2, pointerId: 1 });
     expect(await screen.findByRole("status")).toHaveTextContent(/could not be read or written/);
     expect(screen.getByText(/GitHub/)).toBeInTheDocument();
   });
