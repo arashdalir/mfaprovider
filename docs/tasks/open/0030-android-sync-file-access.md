@@ -29,3 +29,7 @@ On Android the user can turn sync on, join, sync now, show the secret and turn s
 
 ## Next step
 Install the APK over USB; the user tries turn on / join / sync with OneDrive and Google Drive; record results here and in `docs/sync.md`.
+
+- 2026-12-03 (user, on the phone, OneDrive): a file written by the app was not uploaded for about 38 minutes; **as soon as the user opened the OneDrive app on that folder, it uploaded** (PC copy changed 23:37:02). The write itself works. The app cannot see the upload, so a good round on the phone means "handed to OneDrive", not "in the cloud". Remedy to be decided: a spike on asking the provider to sync, honest wording with an "Open OneDrive" button, or a direct OneDrive provider (ADR-0035).
+
+- 2026-12-03: After the user marked the sync file "available offline" (and set OneDrive's battery use to unrestricted), the phone reports "not a sync file, or damaged". The PC's copy is consistent (16553 bytes = 153 header + declared body). A public report (github.com/pekspro/CorruptFileDemo) says OneDrive's document provider can keep the old tail when a file is rewritten shorter; our reader rejects extra bytes. **Suspected, not confirmed** that this is what the phone reads. Proposed: truncate explicitly when writing, and read back after writing to compare.

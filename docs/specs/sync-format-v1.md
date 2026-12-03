@@ -21,7 +21,7 @@ Normative layout of the sync file (ADR-0018). Status: **accepted** with ADR-0018
 | 149 | 4 | `body_len` | length of `body` in bytes |
 | 153 | `body_len` | `body` | AEAD(padded payload) = ciphertext + 16 B tag |
 
-`body_len` must equal the remaining file length exactly. Files over 64 MiB are rejected before parsing.
+The file ends after `body_len` bytes of body. A shorter file is rejected; bytes after that end are ignored, because some storage keeps the old tail behind a shorter rewrite (ADR-0040). Files over 64 MiB are rejected before parsing.
 
 ## Keys
 - **Master key (MK):** 32 random bytes. Not derived from anything.

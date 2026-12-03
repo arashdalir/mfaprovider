@@ -253,3 +253,20 @@ describe("OpenVault side menu", () => {
     expect(api.openProjectPage).toHaveBeenCalled();
   });
 });
+
+describe("editing from inside a folder", () => {
+  it("returns to that folder", async () => {
+    open(vi.fn(), {
+      listEntries: vi.fn().mockResolvedValue([{ ...entry, folder_id: "f1" }]),
+      listFolders: vi.fn().mockResolvedValue([
+        { id: "f1", name: "Work", color: "blue", icon: "briefcase", account_count: 1, sync_target: null },
+      ]),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Open folder Work" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit folder Work" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to all accounts" })).toBeInTheDocument();
+  });
+});

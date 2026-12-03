@@ -40,3 +40,4 @@
 | [0037](0037-check-sources-after-unlock.md) | Look for changes in every sync source after unlocking; wait screen when something is found, with a confirmed way out; conflicts reported, merge rules unchanged | accepted; wait screen replaced by 0038 |
 | [0038](0038-background-sync-without-keys.md) | Short visits: no wait screen; seal the upload on locking; fetch encrypted files without keys; merge at unlock | accepted |
 | [0039](0039-merging-folders.md) | Merge two folders: pick the one that stays, preview, drop identical accounts, ask about near-duplicates | accepted |
+| [0040](0040-ignore-bytes-after-the-sync-file.md) | A sync file ends where its header says; later bytes are ignored; the phone truncates and reads back | accepted |

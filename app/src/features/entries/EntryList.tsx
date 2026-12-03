@@ -28,15 +28,20 @@ function copyWithConfiguredDelay(text: string): Promise<void> {
   return copyWithAutoClear(text, loadSettings().clipboardClearSeconds * 1000);
 }
 
+export type OpenFolder = [id: string | null, set: (id: string | null) => void];
+
 export function EntryList({
   onEdit,
   onEditFolder,
   copy = copyWithConfiguredDelay,
+  openFolder,
 }: {
   onEdit: (entry: EntryView, startWith?: StartWith) => void;
   /** Opens the folder editor: for a folder, or `null` for a new one. */
   onEditFolder: (folder: FolderView | null, startMerging?: boolean) => void;
   copy?: (text: string) => Promise<void>;
+  /** The open folder, kept by a parent that outlives this list; otherwise the list keeps it. */
+  openFolder?: OpenFolder;
 }) {
   const api = useApi();
   const { entries, folders, error, reload } = useEntries();
@@ -51,7 +56,8 @@ export function EntryList({
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const ownFolder = useState<string | null>(null);
+  const [openId, setOpenId] = openFolder ?? ownFolder;
   /** The ids chosen so far; `null` when not selecting. */
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
 

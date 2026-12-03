@@ -14,6 +14,8 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
 
 @InvokeArg
 class PickArgs {
@@ -96,18 +98,37 @@ class DocumentsPlugin(private val host: Activity) : Plugin(host) {
     }
   }
 
-  /** Truncates, then writes: not atomic, which the Rust side knows (ADR-0029). */
+  /**
+   * Truncates, then writes: not atomic, which the Rust side knows (ADR-0029). A provider may
+   * ignore the truncation (ADR-0040), so what is read back only has to start with what was
+   * written.
+   */
   @Command
   fun write(invoke: Invoke) {
     val args = invoke.parseArgs(WriteArgs::class.java)
     try {
       val bytes = Base64.decode(args.bytes, Base64.NO_WRAP)
-      val output = host.contentResolver.openOutputStream(Uri.parse(args.uri), "wt")
-        ?: throw FileNotFoundException("no output stream")
-      output.use { it.write(bytes) }
+      val uri = Uri.parse(args.uri)
+      replaceContent(uri, bytes)
+      if (!readUpTo(uri, bytes.size).contentEquals(bytes)) {
+        throw IOException("the document does not read back as written")
+      }
       invoke.resolve()
     } catch (failure: Exception) {
       invoke.reject("the document cannot be written", "unavailable", failure)
+    }
+  }
+
+  private fun replaceContent(uri: Uri, bytes: ByteArray) {
+    val output = host.contentResolver.openOutputStream(uri, "wt")
+      ?: throw FileNotFoundException("no output stream")
+    output.use { stream ->
+      // A stream onto a real file can be cut explicitly; one onto a pipe cannot.
+      val file = (stream as? FileOutputStream)?.channel
+      runCatching { file?.truncate(0) }
+      stream.write(bytes)
+      stream.flush()
+      runCatching { file?.truncate(bytes.size.toLong()) }
     }
   }
 

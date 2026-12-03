@@ -48,6 +48,8 @@ export function OpenVault({
   useActivityReporter();
   const [view, setView] = useState<View>({ kind: "list" });
   const [menuOpen, setMenuOpen] = useState(false);
+  // Kept here so that it survives the edit screens, which replace the list.
+  const openFolder = useState<string | null>(null);
   const sync = useAutoSyncStatus();
   const changesArrived = useUnlockLook();
   const [noticeSeen, setNoticeSeen] = useState(false);
@@ -150,6 +152,7 @@ export function OpenVault({
         />
       )}
       <EntryList
+        openFolder={openFolder}
         onEdit={(entry, startWith) => setView({ kind: "edit", entry, startWith })}
         onEditFolder={(folder, startMerging) => setView({ kind: "folder", folder, startMerging })}
       />

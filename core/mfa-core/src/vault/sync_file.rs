@@ -248,14 +248,15 @@ fn parse(file: &[u8]) -> Result<Parsed<'_>, SyncFileError> {
     )?;
     let length = usize::try_from(u32::from_be_bytes(array_at(file, 149)))
         .map_err(|_| SyncFileError::InvalidHeader)?;
-    if length < TAG_LENGTH || length != file.len() - BODY_START {
+    if length < TAG_LENGTH || length > file.len() - BODY_START {
         return Err(SyncFileError::InvalidHeader);
     }
     Ok(Parsed {
         header: SyncHeader(array_at(file, 0)),
         params,
         body_nonce: array_at(file, HEADER_LENGTH),
-        body: &file[BODY_START..],
+        // Some storage leaves the old tail behind a shorter rewrite (ADR-0040).
+        body: &file[BODY_START..BODY_START + length],
     })
 }
 
@@ -458,6 +459,15 @@ mod tests {
             with_key(&costly).unwrap_err(),
             SyncFileError::Vault(VaultError::InvalidKdfParams(_))
         ));
+    }
+
+    #[test]
+    fn what_follows_the_declared_end_is_ignored() {
+        let mut file = file();
+        let clean = with_key(&file).unwrap();
+        file.extend_from_slice(&[0xab; 1024]);
+        let opened = with_key(&file).unwrap();
+        assert_eq!((opened.revision, opened.data), (clean.revision, clean.data));
     }
 
     #[test]
